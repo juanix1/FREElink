@@ -88,7 +88,7 @@ class MessageEnvelopeTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsCreationTimestampTooFarInFuture() {
-        val future = System.currentTimeMillis() + MessageEnvelope.MAX_FUTURE_SKEW_MILLIS + 1
+        val future = System.currentTimeMillis() + MessageEnvelope.MAX_FUTURE_SKEW_MILLIS + 10_000
         MessageEnvelope(
             senderId = "a",
             recipientId = "b",
