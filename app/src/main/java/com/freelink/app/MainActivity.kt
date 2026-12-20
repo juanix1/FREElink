@@ -467,9 +467,14 @@ class MainActivity : ComponentActivity() {
 
                 override fun onMessage(envelope: com.freelink.app.data.MessageEnvelope) {
                     if (!isCurrentWifiSession(generation)) return
+                    // Bind both persistence and its ACK to the session that delivered this frame.
+                    val receivingSession = wifiSession
+                    if (receivingSession == null) return
                     // SQLite and Keystore operations must not run on the main thread.
                     executeDatabaseTask {
-                        if (!isCurrentWifiSession(generation)) return@executeDatabaseTask
+                        if (!isCurrentWifiSession(generation) || wifiSession !== receivingSession) {
+                            return@executeDatabaseTask
+                        }
                         try {
                             val inserted = messageStore?.insert(
                                 envelope,
@@ -477,8 +482,11 @@ class MainActivity : ComponentActivity() {
                                 true
                             ) ?: false
                             // ACK only after the inbox write succeeds. Re-ack duplicates so a
-                            // sender can recover if its previous ACK was lost.
-                            if (isCurrentWifiSession(generation)) wifiSession?.acknowledge(envelope.id)
+                            // sender can recover if its previous ACK was lost. Never ACK via a
+                            // replacement session if the original connection has disappeared.
+                            if (isCurrentWifiSession(generation) && wifiSession === receivingSession) {
+                                receivingSession.acknowledge(envelope.id)
+                            }
                             if (inserted) {
                                 runOnUiThread {
                                     if (isCurrentWifiSession(generation) && !isFinishing && !isDestroyed) {
