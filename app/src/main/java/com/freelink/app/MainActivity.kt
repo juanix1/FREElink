@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private var messageStore: com.freelink.app.data.MessageStore? = null
     private val databaseExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     @Volatile private var activityDestroyed = false
+    @Volatile private var wifiSessionGeneration = 0L
     private var wifiSession: com.freelink.app.data.WifiDirectSession? = null
 
     private var bluetoothAdapter: BluetoothAdapter? = null
@@ -392,61 +393,73 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun isCurrentWifiSession(generation: Long): Boolean =
+        !activityDestroyed && wifiSessionGeneration == generation
+
     private fun createWifiSession(): com.freelink.app.data.WifiDirectSession {
         val manager = wifiP2pManager ?: throw IllegalStateException("Wi-Fi Direct unavailable")
         val channel = wifiP2pChannel ?: throw IllegalStateException("Wi-Fi Direct channel unavailable")
+        val generation = ++wifiSessionGeneration
         return com.freelink.app.data.WifiDirectSession(
             manager,
             channel,
             object : com.freelink.app.data.WifiDirectSession.Listener {
                 override fun onConnectionState(message: String) {
+                    if (!isCurrentWifiSession(generation)) return
                     runOnUiThread {
+                        if (!isCurrentWifiSession(generation) || isFinishing || isDestroyed) return@runOnUiThread
                         isMessageChannelConnected = false
                         connectionStatus = message
                         status = message
                     }
                 }
+
                 override fun onConnected() {
+                    if (!isCurrentWifiSession(generation)) return
                     runOnUiThread {
+                        if (!isCurrentWifiSession(generation) || isFinishing || isDestroyed) return@runOnUiThread
                         isMessageChannelConnected = true
                         connectionStatus = "Message channel connected"
                     }
                     // Recover messages left in the durable outbox after a disconnect or restart.
                     executeDatabaseTask {
+                        if (!isCurrentWifiSession(generation)) return@executeDatabaseTask
                         try {
                             val pending = messageStore?.pendingOutgoing().orEmpty()
                             if (pending.isNotEmpty()) {
                                 runOnUiThread {
-                                    if (!isFinishing && !isDestroyed) {
-                                        var sent = 0
-                                        pending.forEach { stored ->
-                                            try {
-                                                wifiSession?.send(stored.envelope)
-                                                sent++
-                                            } catch (_: Exception) {
-                                                // Leave unsent entries QUEUED for the next reconnect.
-                                            }
+                                    if (!isCurrentWifiSession(generation) || isFinishing || isDestroyed) return@runOnUiThread
+                                    var sent = 0
+                                    pending.forEach { stored ->
+                                        try {
+                                            wifiSession?.send(stored.envelope)
+                                            sent++
+                                        } catch (_: Exception) {
+                                            // Leave unsent entries QUEUED for the next reconnect.
                                         }
-                                        connectionStatus = if (sent > 0) {
-                                            "Re-sent $sent pending message(s); awaiting recipient acknowledgements"
-                                        } else {
-                                            "Connected. Pending outbox messages could not be sent yet."
-                                        }
+                                    }
+                                    connectionStatus = if (sent > 0) {
+                                        "Re-sent $sent pending message(s); awaiting recipient acknowledgements"
+                                    } else {
+                                        "Connected. Pending outbox messages could not be sent yet."
                                     }
                                 }
                             }
                         } catch (error: Exception) {
                             runOnUiThread {
-                                if (!isFinishing && !isDestroyed) {
+                                if (isCurrentWifiSession(generation) && !isFinishing && !isDestroyed) {
                                     connectionStatus = error.message ?: "Could not recover pending messages"
                                 }
                             }
                         }
                     }
                 }
+
                 override fun onMessage(envelope: com.freelink.app.data.MessageEnvelope) {
+                    if (!isCurrentWifiSession(generation)) return
                     // SQLite and Keystore operations must not run on the main thread.
                     executeDatabaseTask {
+                        if (!isCurrentWifiSession(generation)) return@executeDatabaseTask
                         try {
                             val inserted = messageStore?.insert(
                                 envelope,
@@ -455,25 +468,28 @@ class MainActivity : ComponentActivity() {
                             ) ?: false
                             // ACK only after the inbox write succeeds. Re-ack duplicates so a
                             // sender can recover if its previous ACK was lost.
-                            if (!activityDestroyed) wifiSession?.acknowledge(envelope.id)
+                            if (isCurrentWifiSession(generation)) wifiSession?.acknowledge(envelope.id)
                             if (inserted) {
                                 runOnUiThread {
-                                    if (!isFinishing && !isDestroyed) {
+                                    if (isCurrentWifiSession(generation) && !isFinishing && !isDestroyed) {
                                         chatLines.add("${envelope.senderId.take(8)}: ${envelope.payload}")
                                     }
                                 }
                             }
                         } catch (error: Exception) {
                             runOnUiThread {
-                                if (!isFinishing && !isDestroyed) {
+                                if (isCurrentWifiSession(generation) && !isFinishing && !isDestroyed) {
                                     connectionStatus = error.message ?: "Could not save incoming message"
                                 }
                             }
                         }
                     }
                 }
+
                 override fun onAcknowledgement(messageId: String) {
+                    if (!isCurrentWifiSession(generation)) return
                     executeDatabaseTask {
+                        if (!isCurrentWifiSession(generation)) return@executeDatabaseTask
                         val updated = try {
                             messageStore?.acknowledgeOutgoing(messageId) ?: false
                         } catch (_: Exception) {
@@ -481,15 +497,18 @@ class MainActivity : ComponentActivity() {
                         }
                         if (updated) {
                             runOnUiThread {
-                                if (!isFinishing && !isDestroyed) {
+                                if (isCurrentWifiSession(generation) && !isFinishing && !isDestroyed) {
                                     connectionStatus = "Message acknowledged by connected peer"
                                 }
                             }
                         }
                     }
                 }
+
                 override fun onDisconnected(reason: String) {
+                    if (!isCurrentWifiSession(generation)) return
                     runOnUiThread {
+                        if (!isCurrentWifiSession(generation) || isFinishing || isDestroyed) return@runOnUiThread
                         isMessageChannelConnected = false
                         connectionStatus = "Disconnected: $reason"
                     }
@@ -516,6 +535,7 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("MissingPermission")
     private fun disconnectPeer() {
+        wifiSessionGeneration++
         wifiSession?.close()
         wifiSession = null
         isMessageChannelConnected = false
@@ -659,6 +679,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         activityDestroyed = true
+        wifiSessionGeneration++
         stopWirelessOperations()
         wifiSession?.close()
         // Queue database closure behind any operation already running, then reject new work.
