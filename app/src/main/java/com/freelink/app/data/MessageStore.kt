@@ -111,6 +111,39 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     }
 
 
+    /**
+     * Returns this device's unexpired outgoing messages that still await a recipient ACK.
+     * Re-sending after reconnect is safe only because receivers deduplicate message IDs.
+     */
+    @Synchronized
+    fun pendingOutgoing(nowMillis: Long = System.currentTimeMillis(), limit: Int = 100): List<StoredMessage> {
+        val results = mutableListOf<StoredMessage>()
+        readableDatabase.query(
+            "messages",
+            null,
+            "expires_at > ? AND received = 0 AND state = ?",
+            arrayOf(nowMillis.toString(), MessageState.QUEUED.name),
+            null,
+            null,
+            "created_at ASC",
+            limit.coerceIn(1, 500).toString()
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val envelope = MessageEnvelope(
+                    id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
+                    senderId = cursor.getString(cursor.getColumnIndexOrThrow("sender_id")),
+                    recipientId = cursor.getString(cursor.getColumnIndexOrThrow("recipient_id")),
+                    createdAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
+                    expiresAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("expires_at")),
+                    hopLimit = cursor.getInt(cursor.getColumnIndexOrThrow("hop_limit")),
+                    payload = vault.decrypt(cursor.getString(cursor.getColumnIndexOrThrow("encrypted_payload")))
+                )
+                results += StoredMessage(envelope, MessageState.QUEUED, false)
+            }
+        }
+        return results
+    }
+
     @Synchronized
     fun recentMessages(limit: Int = 100): List<StoredMessage> {
         val results = mutableListOf<StoredMessage>()
