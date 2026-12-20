@@ -443,11 +443,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @Suppress("MissingPermission")
     private fun disconnectPeer() {
         wifiSession?.close()
         wifiSession = null
         isMessageChannelConnected = false
-        connectionStatus = "Disconnected"
+        connectionStatus = "Disconnecting…"
+        val manager = wifiP2pManager
+        val channel = wifiP2pChannel
+        if (manager == null || channel == null) {
+            connectionStatus = "Disconnected"
+            return
+        }
+        try {
+            manager.removeGroup(channel, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    runOnUiThread { connectionStatus = "Disconnected" }
+                }
+                override fun onFailure(reason: Int) {
+                    runOnUiThread {
+                        connectionStatus = "Message channel closed; Wi-Fi Direct group could not be removed (code $reason)."
+                    }
+                }
+            })
+        } catch (_: SecurityException) {
+            connectionStatus = "Message channel closed; permission denied while removing Wi-Fi Direct group."
+        }
     }
 
     private fun clearMessageHistory() {
