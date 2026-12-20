@@ -29,11 +29,7 @@ class SecureTransportFrameCodecTest {
         assertThrows(IllegalArgumentException::class.java) { receiver.decode(first) }
         assertThrows(IllegalArgumentException::class.java) { receiver.decode(second.copyOf().also {
             // Change the sequence field while preserving the ciphertext.
-            it[12] = 0
-            it[13] = 0
-            it[14] = 0
-            it[15] = 0
-            it[16] = 9
+            it[12] = 1
         }) }
         sender.close()
         receiver.close()
