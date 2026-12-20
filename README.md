@@ -14,7 +14,7 @@ The feature branch now contains:
 - Initial store-and-forward routing models, ingress-aware next-hop selection policy, and unit tests. This is not yet an active mesh relay.
 - Android Keystore signing-key and ECDH key-agreement primitives.
 
-See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary, known threats, and security release gates.
+See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary, known threats, and security release gates. The [secure transport decision record](docs/SECURE_TRANSPORT_DECISION.md) explains why no cryptographic handshake library has been integrated yet and lists the requirements for selecting one.
 
 The direct messaging path is still experimental. It does not yet authenticate remote peers, encrypt messages end-to-end, or implement complete multi-hop forwarding. Do not send sensitive or private information through this build. A successful socket write is not proof of final delivery; the app displays an acknowledgement state only when the connected peer responds.
 
