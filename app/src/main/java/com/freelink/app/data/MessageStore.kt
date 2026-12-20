@@ -98,6 +98,40 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         return results
     }
 
+
+    @Synchronized
+    fun recentMessages(limit: Int = 100): List<StoredMessage> {
+        val results = mutableListOf<StoredMessage>()
+        readableDatabase.query(
+            "messages",
+            null,
+            null,
+            null,
+            null,
+            null,
+            "created_at ASC",
+            limit.coerceIn(1, 500).toString()
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val envelope = MessageEnvelope(
+                    id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
+                    senderId = cursor.getString(cursor.getColumnIndexOrThrow("sender_id")),
+                    recipientId = cursor.getString(cursor.getColumnIndexOrThrow("recipient_id")),
+                    createdAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
+                    expiresAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("expires_at")),
+                    hopLimit = cursor.getInt(cursor.getColumnIndexOrThrow("hop_limit")),
+                    payload = vault.decrypt(cursor.getString(cursor.getColumnIndexOrThrow("encrypted_payload")))
+                )
+                results += StoredMessage(
+                    envelope,
+                    MessageState.valueOf(cursor.getString(cursor.getColumnIndexOrThrow("state"))),
+                    cursor.getInt(cursor.getColumnIndexOrThrow("received")) == 1
+                )
+            }
+        }
+        return results
+    }
+
     @Synchronized
     fun pruneExpired(nowMillis: Long = System.currentTimeMillis()): Int =
         writableDatabase.delete("messages", "expires_at <= ?", arrayOf(nowMillis.toString()))
