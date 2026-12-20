@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
+                    if (wifiSession == null) wifiSession = createWifiSession()
                     wifiSession?.onConnectionChanged()
                 }
 
@@ -360,16 +361,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Suppress("MissingPermission")
-    private fun connectToPeer(address: String) {
-        val manager = wifiP2pManager ?: run { connectionStatus = "Wi-Fi Direct unavailable"; return }
-        val channel = wifiP2pChannel ?: run { connectionStatus = "Wi-Fi Direct channel unavailable"; return }
-        if (!hasRequiredPermissions()) {
-            permissionLauncher.launch(requiredPermissions())
-            return
-        }
-        wifiSession?.close()
-        wifiSession = com.freelink.app.data.WifiDirectSession(
+    private fun createWifiSession(): com.freelink.app.data.WifiDirectSession {
+        val manager = wifiP2pManager ?: throw IllegalStateException("Wi-Fi Direct unavailable")
+        val channel = wifiP2pChannel ?: throw IllegalStateException("Wi-Fi Direct channel unavailable")
+        return com.freelink.app.data.WifiDirectSession(
             manager,
             channel,
             object : com.freelink.app.data.WifiDirectSession.Listener {
@@ -395,7 +390,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         )
-        wifiSession?.connect(address)
+    }
+
+    @Suppress("MissingPermission")
+    private fun connectToPeer(address: String) {
+        if (!hasRequiredPermissions()) {
+            permissionLauncher.launch(requiredPermissions())
+            return
+        }
+        try {
+            wifiSession?.close()
+            wifiSession = createWifiSession()
+            wifiSession?.connect(address)
+        } catch (error: Exception) {
+            connectionStatus = error.message ?: "Could not start Wi-Fi Direct connection"
+        }
     }
 
     private fun sendMessage() {
@@ -527,7 +536,7 @@ private fun FreeLinkHome(
             }
             if (devices.isNotEmpty()) {
                 Text("NEARBY WIRELESS PEERS", color = Color(0xFF64E6C2), fontWeight = FontWeight.Bold)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(110.dp)) {
                     items(devices) { name ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
