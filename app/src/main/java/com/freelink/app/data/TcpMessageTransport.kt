@@ -41,6 +41,7 @@ class TcpMessageTransport(
         1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(100)
     )
     @Volatile private var socket: Socket? = null
+    @Volatile private var connectingSocket: Socket? = null
     @Volatile private var server: ServerSocket? = null
     @Volatile private var output: DataOutputStream? = null
 
@@ -50,11 +51,20 @@ class TcpMessageTransport(
             io.execute {
                 try {
                     val listening = ServerSocket(port, 1, InetAddress.getByName("0.0.0.0"))
-                    if (closed.get()) {
+                    // Publish the listening socket under the same lock used by close().
+                    // This prevents close() from missing a socket created concurrently.
+                    val shouldAccept = synchronized(this@TcpMessageTransport) {
+                        if (closed.get()) {
+                            false
+                        } else {
+                            server = listening
+                            true
+                        }
+                    }
+                    if (!shouldAccept) {
                         listening.close()
                         return@execute
                     }
-                    server = listening
                     val accepted = listening.accept()
                     if (closed.get()) {
                         accepted.close()
@@ -78,19 +88,39 @@ class TcpMessageTransport(
                 for (attempt in 1..CONNECT_ATTEMPTS) {
                     if (closed.get()) return@execute
                     val connected = Socket()
+                    val shouldConnect = synchronized(this@TcpMessageTransport) {
+                        if (closed.get()) {
+                            false
+                        } else {
+                            // Keep an in-flight socket visible so close() can abort connect().
+                            connectingSocket = connected
+                            true
+                        }
+                    }
+                    if (!shouldConnect) {
+                        connected.close()
+                        return@execute
+                    }
                     try {
                         connected.connect(
                             java.net.InetSocketAddress(hostAddress, port),
                             CONNECT_TIMEOUT_MS
                         )
-                        if (closed.get()) {
-                            connected.close()
-                            return@execute
+                        synchronized(this@TcpMessageTransport) {
+                            if (closed.get()) {
+                                try { connected.close() } catch (_: Exception) {}
+                                if (connectingSocket === connected) connectingSocket = null
+                                return@execute
+                            }
+                            if (connectingSocket === connected) connectingSocket = null
+                            attach(connected)
                         }
-                        attach(connected)
                         return@execute
                     } catch (error: Exception) {
                         lastError = error
+                        synchronized(this@TcpMessageTransport) {
+                            if (connectingSocket === connected) connectingSocket = null
+                        }
                         try { connected.close() } catch (_: Exception) {}
                         if (attempt < CONNECT_ATTEMPTS) {
                             try { Thread.sleep(RETRY_DELAY_MS * attempt) } catch (_: InterruptedException) {
@@ -221,8 +251,10 @@ class TcpMessageTransport(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         try { socket?.close() } catch (_: Exception) {}
+        try { connectingSocket?.close() } catch (_: Exception) {}
         try { server?.close() } catch (_: Exception) {}
         socket = null
+        connectingSocket = null
         server = null
         output = null
         writer.shutdownNow()
