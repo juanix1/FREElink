@@ -12,7 +12,7 @@ class StoreAndForwardRouter(
         if (envelope.isExpired()) return IncomingDecision.Rejected("Message expired")
         if (envelope.senderId == localDeviceId) return IncomingDecision.Rejected("Self-originated loop")
         val inserted = store.insert(envelope, MessageState.QUEUED, received = true)
-        return if (inserted) IncomingDecision.Accepted else IncomingDecision.Duplicate
+        return if (inserted) IncomingDecision.Accepted() else IncomingDecision.Duplicate
     }
 
     /**
