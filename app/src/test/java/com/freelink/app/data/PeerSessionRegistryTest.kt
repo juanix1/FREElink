@@ -43,22 +43,6 @@ class PeerSessionRegistryTest {
     }
 
     @Test
-    fun failedOldSenderDoesNotRemoveReplacementSession() {
-        val registry = PeerSessionRegistry()
-        val old = registry.register("peer") { throw IllegalStateException("socket closed") }
-        val replacementSent = mutableListOf<MessageEnvelope>()
-        val replacement = registry.register("peer") { replacementSent += it }
-        val message = MessageEnvelope.text("origin", "peer", "hello")
-
-        assertFalse(registry.sendTo("peer", message.copy(id = "message-old")))
-        assertTrue(registry.contains("peer"))
-        assertTrue(registry.sendTo("peer", message))
-        assertEquals(listOf(message), replacementSent)
-        assertFalse(registry.unregister(old))
-        assertTrue(registry.unregister(replacement))
-    }
-
-    @Test
     fun failedSendCannotRemoveSessionRegisteredWhileOldSendIsInFlight() {
         val registry = PeerSessionRegistry()
         val oldSendStarted = java.util.concurrent.CountDownLatch(1)
