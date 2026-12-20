@@ -18,12 +18,19 @@ object RelayRoutingPolicy {
         if (!envelope.canRelay(nowMillis)) return emptyList()
         if (envelope.recipientId == localDeviceId) return emptyList()
 
-        return connectedPeerIds.asSequence()
+        val candidates = connectedPeerIds.asSequence()
             .filter { it.isNotBlank() }
             .filter { it != localDeviceId }
             .filter { it != ingressPeerId }
             .filter { it != envelope.senderId }
             .distinct()
             .toList()
+
+        // If the final recipient is directly connected, avoid broadcasting to every peer.
+        return if (envelope.recipientId in candidates) {
+            listOf(envelope.recipientId)
+        } else {
+            candidates
+        }
     }
 }
