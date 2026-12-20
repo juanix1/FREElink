@@ -78,6 +78,7 @@ class StoreAndForwardRouter(
 
     fun acknowledgeFinalDelivery(messageId: String) {
         store.updateState(messageId, MessageState.DELIVERED)
+        store.cancelRelayAttempts(messageId)
     }
 
     data class ForwardingCandidate(
