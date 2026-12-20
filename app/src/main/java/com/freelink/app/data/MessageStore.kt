@@ -154,7 +154,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
             null,
             null,
             null,
-            "created_at ASC",
+            "created_at DESC",
             limit.coerceIn(1, 500).toString()
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -174,7 +174,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
                 )
             }
         }
-        return results
+        return results.asReversed()
     }
 
     @Synchronized
