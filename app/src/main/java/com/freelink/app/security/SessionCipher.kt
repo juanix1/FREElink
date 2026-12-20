@@ -40,7 +40,7 @@ class SessionCipher(sessionKey: ByteArray) {
     fun decrypt(messageId: String, encrypted: ByteArray): ByteArray {
         check(!destroyed.get()) { "Session cipher has been destroyed" }
         require(messageId.isNotBlank()) { "Message ID is required as authenticated data" }
-        require(encrypted.size > NONCE_BYTES + TAG_BYTES) { "Encrypted message is truncated" }
+        require(encrypted.size >= NONCE_BYTES + TAG_BYTES) { "Encrypted message is truncated" }
         val buffer = ByteBuffer.wrap(encrypted)
         val nonce = ByteArray(NONCE_BYTES).also(buffer::get)
         val ciphertext = ByteArray(buffer.remaining()).also(buffer::get)
