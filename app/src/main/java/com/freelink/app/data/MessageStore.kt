@@ -270,6 +270,25 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         ) > 0
     }
 
+    /** Stops outstanding relay retries after a separately authenticated final-delivery receipt. */
+    @Synchronized
+    fun cancelRelayAttempts(messageId: String, nowMillis: Long = System.currentTimeMillis()): Int {
+        val values = ContentValues().apply {
+            put("state", RelayAttemptState.CANCELLED.name)
+            put("updated_at", nowMillis)
+        }
+        return writableDatabase.update(
+            "relay_attempts", values,
+            "message_id = ? AND state IN (?, ?, ?)",
+            arrayOf(
+                messageId,
+                RelayAttemptState.QUEUED.name,
+                RelayAttemptState.RETRY.name,
+                RelayAttemptState.WAITING_ACK.name
+            )
+        )
+    }
+
     /** A next-hop receipt is not final-recipient delivery; it only completes this hop's attempt. */
     @Synchronized
     fun acknowledgeRelayHop(messageId: String, peerId: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
