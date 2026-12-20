@@ -111,12 +111,12 @@ class DeviceIdentity {
             KeyProperties.KEY_ALGORITHM_EC,
             ANDROID_KEYSTORE
         )
-        generator.initialize(
-            KeyGenParameterSpec.Builder(alias, purposes)
-                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-                .setDigests(KeyProperties.DIGEST_SHA256)
-                .build()
-        )
+        val spec = KeyGenParameterSpec.Builder(alias, purposes)
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+        if (purposes and KeyProperties.PURPOSE_SIGN != 0) {
+            spec.setDigests(KeyProperties.DIGEST_SHA256)
+        }
+        generator.initialize(spec.build())
         return generator.generateKeyPair()
     }
 
