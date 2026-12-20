@@ -16,6 +16,7 @@ class MessageEnvelopeTest {
         assertEquals(original.recipientId, decoded.recipientId)
         assertEquals(original.payload, decoded.payload)
         assertEquals(original.hopLimit, decoded.hopLimit)
+        assertEquals(original.visitedDeviceIds, decoded.visitedDeviceIds)
     }
 
     @Test
@@ -23,6 +24,19 @@ class MessageEnvelopeTest {
         val original = MessageEnvelope.text("a", "b", "hello")
         assertEquals(original.hopLimit - 1, original.forwarded().hopLimit)
         assertTrue(original.forwarded().canRelay())
+    }
+
+    @Test
+    fun forwardingAddsRelayToPathAndDecrementsHopCount() {
+        val original = MessageEnvelope.text("origin", "destination", "hello")
+        val forwarded = original.forwardedBy("relay-one")
+        assertEquals(original.hopLimit - 1, forwarded.hopLimit)
+        assertEquals(listOf("origin", "relay-one"), forwarded.visitedDeviceIds)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun forwardingRejectsRelayAlreadyInPath() {
+        MessageEnvelope.text("origin", "destination", "hello").forwardedBy("origin")
     }
 
     @Test
