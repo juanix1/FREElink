@@ -165,7 +165,7 @@ class TcpMessageTransport(
                 if (size !in 1..MAX_FRAME_BYTES) throw IllegalArgumentException("Invalid frame length")
                 val bytes = ByteArray(size)
                 input.readFully(bytes)
-                val frame = JSONObject(String(bytes, Charsets.UTF_8))
+                val frame = JSONObject(FrameUtf8Decoder.decode(bytes))
                 when (frame.getString("type")) {
                     TYPE_MESSAGE -> {
                         val envelope = MessageEnvelope.fromJson(frame.getString("message"))
