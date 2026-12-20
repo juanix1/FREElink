@@ -55,17 +55,33 @@ class TcpMessageTransport(
 
     fun connect(hostAddress: String, port: Int = DEFAULT_PORT) {
         io.execute {
-            try {
+            var lastError: Exception? = null
+            for (attempt in 1..CONNECT_ATTEMPTS) {
+                if (closed.get()) return@execute
                 val connected = Socket()
-                connected.connect(java.net.InetSocketAddress(hostAddress, port), CONNECT_TIMEOUT_MS)
-                        if (closed.get()) {
-                    connected.close()
+                try {
+                    connected.connect(
+                        java.net.InetSocketAddress(hostAddress, port),
+                        CONNECT_TIMEOUT_MS
+                    )
+                    if (closed.get()) {
+                        connected.close()
+                        return@execute
+                    }
+                    attach(connected)
                     return@execute
+                } catch (error: Exception) {
+                    lastError = error
+                    try { connected.close() } catch (_: Exception) {}
+                    if (attempt < CONNECT_ATTEMPTS) {
+                        try { Thread.sleep(RETRY_DELAY_MS * attempt) } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return@execute
+                        }
+                    }
                 }
-                attach(connected)
-            } catch (error: Exception) {
-                if (!closed.get()) listener.onDisconnected(error.message ?: "Unable to connect")
             }
+            if (!closed.get()) listener.onDisconnected(lastError?.message ?: "Unable to connect")
         }
     }
 
@@ -151,7 +167,9 @@ class TcpMessageTransport(
     companion object {
         const val DEFAULT_PORT = 38_741
         const val MAX_FRAME_BYTES = 16 * 1024
-        private const val CONNECT_TIMEOUT_MS = 12_000
+        private const val CONNECT_TIMEOUT_MS = 3_000
+        private const val CONNECT_ATTEMPTS = 5
+        private const val RETRY_DELAY_MS = 500L
         private const val TYPE_MESSAGE = "message"
         private const val TYPE_ACK = "ack"
     }
