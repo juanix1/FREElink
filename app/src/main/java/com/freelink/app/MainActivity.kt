@@ -422,18 +422,28 @@ class MainActivity : ComponentActivity() {
                         connectionStatus = "Message channel connected"
                     }
                     // Recover messages left in the durable outbox after a disconnect or restart.
+                    // Capture this exact session: a later reconnect must never receive this session's retry batch.
+                    val retrySession = wifiSession
                     executeDatabaseTask {
                         if (!isCurrentWifiSession(generation)) return@executeDatabaseTask
                         try {
                             val pending = messageStore?.pendingOutgoing().orEmpty()
                             if (pending.isNotEmpty()) {
                                 runOnUiThread {
-                                    if (!isCurrentWifiSession(generation) || isFinishing || isDestroyed) return@runOnUiThread
+                                    if (!isCurrentWifiSession(generation) ||
+                                        wifiSession !== retrySession ||
+                                        !isMessageChannelConnected ||
+                                        isFinishing || isDestroyed
+                                    ) return@runOnUiThread
                                     var sent = 0
                                     pending.forEach { stored ->
+                                        if (!isCurrentWifiSession(generation) ||
+                                            wifiSession !== retrySession ||
+                                            !isMessageChannelConnected
+                                        ) return@forEach
                                         try {
-                                            wifiSession?.send(stored.envelope)
-                                            sent++
+                                            retrySession?.send(stored.envelope)
+                                            if (retrySession != null) sent++
                                         } catch (_: Exception) {
                                             // Leave unsent entries QUEUED for the next reconnect.
                                         }
