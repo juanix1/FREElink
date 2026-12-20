@@ -62,11 +62,11 @@ class TcpMessageTransport(
                     }
                     attach(accepted)
                 } catch (error: Exception) {
-                    if (!closed.get()) reportDisconnected(error.message ?: "Unable to host connection")
+                    if (!closed.get()) fail(error.message ?: "Unable to host connection")
                 }
             }
         } catch (_: RejectedExecutionException) {
-            if (!closed.get()) reportDisconnected("Transport is closing")
+            if (!closed.get()) fail("Transport is closing")
         }
     }
 
@@ -100,10 +100,10 @@ class TcpMessageTransport(
                         }
                     }
                 }
-                if (!closed.get()) reportDisconnected(lastError?.message ?: "Unable to connect")
+                if (!closed.get()) fail(lastError?.message ?: "Unable to connect")
             }
         } catch (_: RejectedExecutionException) {
-            if (!closed.get()) reportDisconnected("Transport is closing")
+            if (!closed.get()) fail("Transport is closing")
         }
     }
 
@@ -121,8 +121,7 @@ class TcpMessageTransport(
             io.execute { readLoop(connected) }
         } catch (error: Exception) {
             try { connected.close() } catch (_: Exception) {}
-            close()
-            if (!closed.get()) reportDisconnected(error.message ?: "Unable to attach socket")
+            if (!closed.get()) fail(error.message ?: "Unable to attach socket")
         }
     }
 
@@ -170,6 +169,12 @@ class TcpMessageTransport(
         } catch (_: RejectedExecutionException) {
             throw IllegalStateException("Message queue is full or transport is closing")
         }
+    }
+
+    private fun fail(reason: String) {
+        val wasOpen = !closed.get()
+        close()
+        if (wasOpen) reportDisconnected(reason)
     }
 
     private fun reportDisconnected(reason: String) {
