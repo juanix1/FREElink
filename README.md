@@ -14,6 +14,8 @@ The feature branch now contains:
 - Initial store-and-forward routing models and message-envelope tests.
 - Android Keystore signing-key and ECDH key-agreement primitives.
 
+See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary, known threats, and security release gates.
+
 The direct messaging path is still experimental. It does not yet authenticate remote peers, encrypt messages end-to-end, or implement complete multi-hop forwarding. Do not send sensitive or private information through this build. A successful socket write is not proof of final delivery; the app displays an acknowledgement state only when the connected peer responds.
 
 ## Development-only direct messaging test
