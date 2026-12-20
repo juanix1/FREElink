@@ -74,12 +74,12 @@ class MessageEnvelopeTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsControlCharactersInDeviceIdentity() {
-        MessageEnvelope.text("sender\\u0000device", "recipient", "hello")
+        MessageEnvelope.text("sender\u0000device", "recipient", "hello")
     }
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsUnsupportedControlCharactersInPayload() {
-        MessageEnvelope.text("sender", "recipient", "hello\\u0000world")
+        MessageEnvelope.text("sender", "recipient", "hello\u0000world")
     }
 
     @Test(expected = IllegalArgumentException::class)
