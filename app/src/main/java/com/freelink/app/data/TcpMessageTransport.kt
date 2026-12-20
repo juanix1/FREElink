@@ -122,6 +122,7 @@ class TcpMessageTransport(
     }
 
     private fun readLoop(connected: Socket) {
+        var disconnectReason = "Peer disconnected"
         try {
             val input = DataInputStream(connected.getInputStream())
             while (!closed.get() && !connected.isClosed) {
@@ -146,11 +147,11 @@ class TcpMessageTransport(
         } catch (error: SocketException) {
             // Closing a socket is the normal way to stop the reader.
         } catch (error: Exception) {
-            if (!closed.get()) listener.onDisconnected(error.message ?: "Connection interrupted")
+            disconnectReason = error.message ?: "Connection interrupted"
         } finally {
             val wasOpen = !closed.get()
             close()
-            if (wasOpen) listener.onDisconnected("Peer disconnected")
+            if (wasOpen) listener.onDisconnected(disconnectReason)
         }
     }
 
