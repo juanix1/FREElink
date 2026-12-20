@@ -44,7 +44,16 @@ class WifiDirectSession(
     @SuppressLint("MissingPermission")
     fun onConnectionChanged() {
         manager.requestConnectionInfo(channel) { info ->
-            if (!info.groupFormed || startedForGroup) return@requestConnectionInfo
+            if (!info.groupFormed) {
+                if (startedForGroup) {
+                    transport?.close()
+                    transport = null
+                    startedForGroup = false
+                    listener.onConnectionState("Wi-Fi Direct connection lost.")
+                }
+                return@requestConnectionInfo
+            }
+            if (startedForGroup) return@requestConnectionInfo
             val address = info.groupOwnerAddress?.hostAddress
             if (address.isNullOrBlank()) {
                 listener.onConnectionState("Wi-Fi Direct group has no reachable owner address.")
