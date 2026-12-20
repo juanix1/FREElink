@@ -48,6 +48,14 @@ class SessionCipherTest {
     }
 
     @Test
+    fun encryptsAndDecryptsEmptyPayload() {
+        val cipher = SessionCipher(ByteArray(32) { 6 })
+        val encrypted = cipher.encrypt("empty-payload", ByteArray(0))
+        assertArrayEquals(ByteArray(0), cipher.decrypt("empty-payload", encrypted))
+        cipher.destroy()
+    }
+
+    @Test
     fun copiesCallerKeyMaterial() {
         val suppliedKey = ByteArray(32) { 5 }
         val cipher = SessionCipher(suppliedKey)
