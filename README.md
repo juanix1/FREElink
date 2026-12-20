@@ -8,10 +8,10 @@ FREElink is an Android-first research project exploring nearby-device communicat
 
 The feature branch now contains:
 - Bluetooth LE advertise/scan and Wi-Fi Direct peer discovery.
-- A Wi-Fi Direct connection controller and bounded length-prefixed TCP transport.
+- A Wi-Fi Direct connection controller and bounded length-prefixed TCP transport with a dedicated bounded writer queue so socket writes do not block the UI.
 - An experimental direct text chat screen with local message history.
 - SQLite message storage with Android Keystore AES-GCM encryption at rest.
-- Initial store-and-forward routing models and message-envelope tests.
+- Initial store-and-forward routing models, ingress-aware next-hop selection policy, and unit tests. This is not yet an active mesh relay.
 - Android Keystore signing-key and ECDH key-agreement primitives.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary, known threats, and security release gates.
