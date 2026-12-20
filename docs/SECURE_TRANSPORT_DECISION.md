@@ -44,3 +44,23 @@ This is a preliminary engineering screen, not a security audit. Project activity
 ## Current outcome
 
 No library is added and no claim of secure transport is made by this decision record. The current direct TCP message and acknowledgement frames remain unauthenticated and unencrypted in transit. The existing ECDH, HKDF, and AES-GCM classes remain primitives only.
+
+## Additional candidate review (2026-12-20)
+
+A further candidate was examined after the original decision:
+
+| Candidate | Verified facts | Decision |
+|---|---|---|
+| [trancee/noise-protocol](https://github.com/trancee/noise-protocol), release v2.0.2 | Publishes a Noise revision 34 implementation, shared cross-platform test vectors, and an Android/JVM module. Its Android module README currently states **Java 21+**, while FREElink's CI and project toolchain are Java 17. The repository is new (created February 2026), has a single visible owner/maintainer, and reports no independent audit. | Do not integrate into the current build. The Java runtime/toolchain mismatch is a concrete blocker; the small project history and lack of independent audit require further review even if the toolchain is upgraded. |
+| [ch.trancee:noise-android-aar:0.1.4](https://central.sonatype.com/artifact/ch.trancee/noise-android-aar) | Maven Central lists an Android AAR wrapper and its POM declares the Unlicense. A third-party package page reports Android API 23 support, but this does not establish that the newer v2.0.2 source and the older 0.1.4 artifact are equivalent or that the artifact is suitable for FREElink's exact build. | Do not assume this older artifact resolves the Java 21+ issue. Verify the exact published sources, bytecode target, transitive dependencies, and Android API behavior before use. |
+| [stonygrey/torann](https://github.com/stonygrey/torann) | Current published Android package is described as requiring Android API 33+, above FREElink's current minSdk 26. | Not compatible without a deliberate minimum-OS change; not selected. |
+
+The trancee project's README documents an XX mutual-authentication handshake and transport states, but the project documentation and test vectors are not a substitute for independent security review. The current decision remains **no cryptographic dependency approved**. Do not add a dependency or alter FREElink's minimum Android version solely to make one candidate fit.
+
+### Follow-up checks required
+
+- Obtain a reproducible build of the exact tagged artifact under the project's supported JDK and Android API matrix.
+- Verify the published artifact's source correspondence and dependency graph; pin the immutable release and checksums.
+- Review the implementation, nonce handling, key destruction, malformed-input behavior, and protocol conformance independently.
+- Decide whether Noise XX static keys can be safely backed by a persistent identity store and how a first-contact fingerprint is confirmed and changed.
+- Add two-role integration tests using the library's official vectors before wiring any application frame to it.
