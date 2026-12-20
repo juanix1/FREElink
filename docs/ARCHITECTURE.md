@@ -4,11 +4,11 @@
 
 Explore phone-to-phone communication when normal internet access is unavailable. The first supported platform is Android.
 
-## Current implementation: Bluetooth LE discovery prototype
+## Current implementation: nearby wireless discovery
 
-The app now requests the Bluetooth permissions required by the Android version, advertises a shared FREElink service UUID, and scans for nearby phones advertising that UUID. Discovery runs while the app is open in the foreground.
+The app requests runtime permissions for Bluetooth LE and Wi-Fi Direct, advertises and scans for a shared FREElink Bluetooth service UUID, and starts Android Wi-Fi Direct peer discovery. The UI lists discovered peers while the app is open in the foreground.
 
-This is discovery only. It does not yet create a connected data channel, exchange messages, or relay traffic. Real-device validation is still pending.
+Bluetooth results are filtered to the FREElink service UUID. Wi-Fi Direct peer discovery may return any nearby Wi-Fi P2P device; it does not prove that the other device has FREElink installed. This milestone does not establish a data channel, exchange messages, or relay traffic. Real-device validation is pending.
 
 ## Planned layers
 
@@ -25,8 +25,9 @@ This is discovery only. It does not yet create a connected data channel, exchang
 - [x] Create native Android project and starter interface.
 - [x] Confirm starter project builds in Android Studio on the user's computer.
 - [x] Add Android Bluetooth permission declarations and runtime permission handling.
-- [x] Add the first Bluetooth LE advertise-and-scan implementation.
-- [ ] Verify the updated discovery build in Android Studio.
+- [x] Add Bluetooth LE advertise-and-scan implementation.
+- [x] Add Wi-Fi Direct permission declarations and peer discovery.
+- [ ] Verify the combined Bluetooth + Wi-Fi Direct build in Android Studio.
 - [ ] Test discovery between two physical Android phones.
 - [ ] Implement a direct two-device text exchange.
 - [ ] Add encrypted message envelopes and acknowledgements.
@@ -37,6 +38,8 @@ This is discovery only. It does not yet create a connected data channel, exchang
 
 - A mesh cannot extend beyond the range of participating relay devices.
 - Android background execution and wireless permissions vary by OS version and manufacturer.
-- Bluetooth LE advertising and scanning support differ between phone models; some devices may restrict either capability.
+- Bluetooth LE advertising/scanning and Wi-Fi Direct availability differ between phone models.
+- Wi-Fi Direct discovery can reveal non-FREElink peers; an app-level identity handshake is required before treating a peer as a FREElink node.
+- Android does not allow an ordinary app to silently enable Wi-Fi or Bluetooth on modern Android versions.
 - iOS interoperability requires a separate feasibility track; Android-specific Wi-Fi Direct is not a universal cross-platform transport.
-- The prototype must clearly distinguish a real connection from a simulated or unavailable feature.
+- The prototype must clearly distinguish discovery from a real connection.
