@@ -5,6 +5,7 @@ import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * AES-256-GCM message payload protection for a session key produced by the
@@ -13,12 +14,14 @@ import javax.crypto.spec.SecretKeySpec
 class SessionCipher(sessionKey: ByteArray) {
     private val key = sessionKey.copyOf()
     private val random = SecureRandom()
+    private val destroyed = AtomicBoolean(false)
 
     init {
         require(key.size == KEY_BYTES) { "Session key must be 256 bits" }
     }
 
     fun encrypt(messageId: String, plaintext: ByteArray): ByteArray {
+        check(!destroyed.get()) { "Session cipher has been destroyed" }
         require(messageId.isNotBlank()) { "Message ID is required as authenticated data" }
         val nonce = ByteArray(NONCE_BYTES).also(random::nextBytes)
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -32,6 +35,7 @@ class SessionCipher(sessionKey: ByteArray) {
     }
 
     fun decrypt(messageId: String, encrypted: ByteArray): ByteArray {
+        check(!destroyed.get()) { "Session cipher has been destroyed" }
         require(messageId.isNotBlank()) { "Message ID is required as authenticated data" }
         require(encrypted.size > NONCE_BYTES + TAG_BYTES) { "Encrypted message is truncated" }
         val buffer = ByteBuffer.wrap(encrypted)
@@ -44,7 +48,7 @@ class SessionCipher(sessionKey: ByteArray) {
     }
 
     fun destroy() {
-        key.fill(0)
+        if (destroyed.compareAndSet(false, true)) key.fill(0)
     }
 
     companion object {
