@@ -83,8 +83,8 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         readableDatabase.query(
             "messages",
             null,
-            "expires_at > ? AND hop_limit > 0 AND state IN (?, ?)",
-            arrayOf(nowMillis.toString(), MessageState.QUEUED.name, MessageState.SENT_TO_PEER.name),
+            "expires_at > ? AND hop_limit > 0 AND received = 1 AND state = ?",
+            arrayOf(nowMillis.toString(), MessageState.QUEUED.name),
             null,
             null,
             "created_at ASC",
