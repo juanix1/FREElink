@@ -39,6 +39,18 @@ class MessageEnvelopeTest {
         MessageEnvelope.text("origin", "destination", "hello").forwardedBy("origin")
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsDuplicateVisitedDeviceIds() {
+        MessageEnvelope.text("origin", "destination", "hello")
+            .copy(visitedDeviceIds = listOf("origin", "relay", "origin"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsRelayPathThatOmitsOriginalSender() {
+        MessageEnvelope.text("origin", "destination", "hello")
+            .copy(visitedDeviceIds = listOf("other-device"))
+    }
+
     @Test
     fun zeroHopMessageCannotBeRelayed() {
         val original = MessageEnvelope.text("a", "b", "hello").copy(hopLimit = 0)
