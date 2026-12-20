@@ -83,9 +83,14 @@ class DeviceIdentity {
         peerPublicKeyBase64: String,
         salt: ByteArray,
         transcriptContext: ByteArray
-    ): SessionCipher = SessionCipher(
-        deriveSessionKey(peerPublicKeyBase64, salt, transcriptContext)
-    )
+    ): SessionCipher {
+        val sessionKey = deriveSessionKey(peerPublicKeyBase64, salt, transcriptContext)
+        return try {
+            SessionCipher(sessionKey)
+        } finally {
+            sessionKey.fill(0)
+        }
+    }
 
     private fun signingKeyPair(): KeyPair = getOrCreateKeyPair(
         SIGNING_ALIAS,
