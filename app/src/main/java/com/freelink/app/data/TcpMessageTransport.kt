@@ -17,6 +17,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Validates acknowledgement identifiers before they enter delivery-state callbacks. */
+internal fun validateAcknowledgementId(messageId: String): String {
+    require(messageId.isNotBlank() && messageId.length <= 64 &&
+        !messageId.any { it.isISOControl() }) { "Invalid acknowledgement ID" }
+    return messageId
+}
+
 /**
  * Length-prefixed TCP transport for a Wi-Fi Direct group.
  *
@@ -169,7 +176,7 @@ class TcpMessageTransport(
     }
 
     fun acknowledge(messageId: String) {
-        require(messageId.isNotBlank() && messageId.length <= 64) { "Invalid acknowledgement ID" }
+        validateAcknowledgementId(messageId)
         val bytes = JSONObject()
             .put("type", TYPE_ACK)
             .put("id", messageId)
@@ -232,7 +239,7 @@ class TcpMessageTransport(
                         val envelope = MessageEnvelope.fromJson(frame.getString("message"))
                         listener.onMessage(envelope)
                     }
-                    TYPE_ACK -> listener.onAcknowledgement(frame.getString("id"))
+                    TYPE_ACK -> listener.onAcknowledgement(validateAcknowledgementId(frame.getString("id")))
                     else -> throw IllegalArgumentException("Unknown frame type")
                 }
             }
