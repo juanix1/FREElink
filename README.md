@@ -6,27 +6,34 @@ FREElink is an Android-first research project exploring nearby-device communicat
 
 **Version 0.4.0 — experimental Wi-Fi Direct direct messaging**
 
-The feature branch now contains:
+The current `main` branch includes:
+
 - Bluetooth LE advertise/scan and Wi-Fi Direct peer discovery.
-- A Wi-Fi Direct connection controller and bounded length-prefixed TCP transport with a dedicated bounded writer queue so socket writes do not block the UI.
+- A Wi-Fi Direct connection controller and bounded length-prefixed TCP transport.
 - An experimental direct text chat screen with local message history.
-- SQLite message storage with Android Keystore AES-GCM encryption at rest; Android backup is disabled because the encryption key is device-bound.
-- Initial store-and-forward routing models, ingress-aware next-hop selection policy, and unit tests. This is not yet an active mesh relay.
-- Android Keystore signing-key and ECDH key-agreement primitives.
+- SQLite message storage with Android Keystore AES-GCM encryption at rest. Android backup is disabled because the encryption key is device-bound.
+- Initial store-and-forward routing models and next-hop policy tests. These are not yet an active multi-hop relay.
+- Android Keystore signing-key and ECDH key-agreement primitives that are not yet integrated into an authenticated live transport.
 
-See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary, known threats, and security release gates. The [secure transport decision record](docs/SECURE_TRANSPORT_DECISION.md) explains why no cryptographic handshake library has been integrated yet and lists the requirements for selecting one.
+## Security and delivery limitations
 
-The direct messaging path is still experimental. It does not yet authenticate remote peers, encrypt messages end-to-end, or implement complete multi-hop forwarding. Do not send sensitive or private information through this build. A successful socket write is not proof of final delivery; the app displays an acknowledgement state only when the connected peer responds.
+This build does **not** yet authenticate remote peers or encrypt messages in transit/end-to-end. Do not send sensitive or private information through it. A successful socket write is not proof of final delivery; the app should only mark a message delivered after receiving a recipient acknowledgement.
+
+The current TCP transport supports one connected peer at a time. The routing code is a foundation only: multi-hop forwarding, persistent relay attempts, and end-to-end acknowledgement across multiple hops are not implemented.
+
+See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary and release gates. The [secure transport decision record](docs/SECURE_TRANSPORT_DECISION.md) explains why no cryptographic handshake library has been integrated yet and lists the requirements for selecting one.
 
 ## Development-only direct messaging test
 
-- Install the same feature-branch build on two compatible Android phones.
-- Turn on Wi-Fi and Bluetooth on both phones. Mobile data and internet access are not required for Wi-Fi Direct.
-- Open FREElink on both phones, grant the requested nearby-device permissions, and keep both apps in the foreground.
-- Tap **Find nearby devices** on both phones.
-- On either phone, select the other device under **Connect to a Wi-Fi Direct peer**.
-- Wait for the connection status to show that the message channel is connected.
-- Send a short non-sensitive test message in each direction.
+This test requires **two compatible Android phones**. It is a development test, not a security or release certification.
+
+1. Install the same development build on both phones.
+2. Turn on Wi-Fi and Bluetooth on both phones. Mobile data and internet access are not required for Wi-Fi Direct, but the required radios must be enabled.
+3. Open FREElink on both phones, grant the requested nearby-device permissions, and keep both apps in the foreground.
+4. Tap **Find nearby devices** on both phones.
+5. On either phone, select the other device under **Connect to a Wi-Fi Direct peer**.
+6. Wait for the connection status to show that the message channel is connected.
+7. Send a short, non-sensitive test message in each direction.
 
 Wi-Fi Direct results may include devices that do not have FREElink installed. BLE discovery is not yet used to authenticate or establish the data channel. Discovery and connection behaviour varies by phone manufacturer and Android version.
 
@@ -42,7 +49,7 @@ Wi-Fi Direct results may include devices that do not have FREElink installed. BL
 
 ## Important technical reality
 
-FREElink cannot provide unlimited range without infrastructure. Messages can travel only through compatible participating devices within wireless range. Bluetooth and Wi-Fi Direct have hardware, operating-system, range, and background-execution limitations. Multi-hop relay requires at least three physical Android devices for meaningful testing.
+FREElink cannot provide unlimited range without infrastructure. Messages can travel only through compatible participating devices within wireless range. Bluetooth and Wi-Fi Direct have hardware, operating-system, range, and background-execution limitations. Multi-hop relay requires at least three compatible physical Android devices for meaningful testing.
 
 Android does not permit ordinary apps to silently enable Wi-Fi or Bluetooth on modern Android versions. Users may need to enable those radios in system settings.
 
@@ -56,8 +63,9 @@ Open this repository in Android Studio, sync Gradle, then run the **app** config
 ## Project structure
 
 - `app/` — Android application
-- `docs/` — architecture and development notes
+- `docs/` — architecture, security, and development notes
+- `.github/workflows/` — automated Android build checks
 
 ## Release status
 
-**Not production-ready.** The feature branch requires a successful CI build, security protocol integration/review, and physical-device testing before release. The existing `main` branch remains the earlier discovery prototype.
+**Experimental development build — not production-ready.** Remaining work includes authenticated peer identity, encrypted network transport, multi-peer connections, actual multi-hop relay, robust delivery/retry behaviour, CI verification, and physical-device testing. Do not treat unit tests or a successful compile as proof that offline phone-to-phone communication works on real devices.
