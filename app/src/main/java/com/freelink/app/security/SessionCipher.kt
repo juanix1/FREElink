@@ -2,14 +2,15 @@ package com.freelink.app.security
 
 import java.nio.ByteBuffer
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * AES-256-GCM message payload protection for a session key produced by the
- * authenticated ECDH + HKDF handshake. The key must never be a raw ECDH secret.
+ * AES-256-GCM primitive for a session key derived by the future authenticated
+ * ECDH + HKDF transport handshake. This helper alone does not authenticate peers
+ * and is not yet wired into the live TCP message transport.
  */
 class SessionCipher(sessionKey: ByteArray) {
     private val key = sessionKey.copyOf()
