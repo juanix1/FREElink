@@ -23,6 +23,7 @@ object RelayRoutingPolicy {
             .filter { it != localDeviceId }
             .filter { it != ingressPeerId }
             .filter { it != envelope.senderId }
+            .filter { it !in envelope.visitedDeviceIds }
             .distinct()
             .toList()
 
