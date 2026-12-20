@@ -16,7 +16,34 @@ data class MessageEnvelope(
     val hopLimit: Int = DEFAULT_HOP_LIMIT,
     val payload: String,
     val protocolVersion: Int = CURRENT_PROTOCOL_VERSION
-) {
+ ) {
+    init {
+        require(id.isNotBlank() && id.length <= MAX_ID_LENGTH && !id.any(Char::isISOControl)) {
+            "Invalid message ID"
+        }
+        require(senderId.isNotBlank() && senderId.length <= MAX_IDENTITY_LENGTH &&
+            !senderId.any(Char::isISOControl)) { "Invalid sender ID" }
+        require(recipientId.isNotBlank() && recipientId.length <= MAX_IDENTITY_LENGTH &&
+            !recipientId.any(Char::isISOControl)) { "Invalid recipient ID" }
+        require(createdAtMillis > 0 && expiresAtMillis > createdAtMillis) {
+            "Invalid message timestamps"
+        }
+        require(createdAtMillis <= System.currentTimeMillis() + MAX_FUTURE_SKEW_MILLIS) {
+            "Message creation time is too far in the future"
+        }
+        require(expiresAtMillis - createdAtMillis <= DEFAULT_TTL_MILLIS) {
+            "Message expiry exceeds the maximum message lifetime"
+        }
+        require(hopLimit in 0..DEFAULT_HOP_LIMIT) { "Invalid hop limit" }
+        require(payload.isNotBlank() && payload.length <= MAX_TEXT_LENGTH) {
+            "Invalid message payload"
+        }
+        require(payload.none { it.isISOControl() && it !in '\\n' && it !in '\\r' && it != '\\t' }) {
+            "Message payload contains unsupported control characters"
+        }
+        require(protocolVersion == CURRENT_PROTOCOL_VERSION) { "Unsupported message protocol" }
+    }
+
     fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean =
         expiresAtMillis <= nowMillis
 
@@ -39,6 +66,9 @@ data class MessageEnvelope(
     companion object {
         const val CURRENT_PROTOCOL_VERSION = 1
         const val DEFAULT_HOP_LIMIT = 5
+        const val MAX_ID_LENGTH = 64
+        const val MAX_IDENTITY_LENGTH = 128
+        const val MAX_FUTURE_SKEW_MILLIS = 5L * 60L * 1000L
         const val DEFAULT_TTL_MILLIS = 24L * 60L * 60L * 1000L
 
         fun text(senderId: String, recipientId: String, body: String): MessageEnvelope =
@@ -59,12 +89,6 @@ data class MessageEnvelope(
             val expires = value.getLong("expires")
             val hops = value.getInt("hops")
             val body = value.getString("payload")
-            require(id.isNotBlank() && id.length <= 64) { "Invalid message ID" }
-            require(sender.isNotBlank() && sender.length <= 128) { "Invalid sender ID" }
-            require(recipient.isNotBlank() && recipient.length <= 128) { "Invalid recipient ID" }
-            require(created > 0 && expires > created) { "Invalid message timestamps" }
-            require(hops in 0..DEFAULT_HOP_LIMIT) { "Invalid hop limit" }
-            require(body.isNotBlank() && body.length <= MAX_TEXT_LENGTH) { "Invalid message payload" }
             return MessageEnvelope(
                 id = id,
                 senderId = sender,
