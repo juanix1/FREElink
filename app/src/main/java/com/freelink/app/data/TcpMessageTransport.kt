@@ -9,8 +9,12 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -32,6 +36,10 @@ class TcpMessageTransport(
     }
 
     private val closed = AtomicBoolean(false)
+    private val disconnectNotified = AtomicBoolean(false)
+    private val writer: ExecutorService = ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(100)
+    )
     @Volatile private var socket: Socket? = null
     @Volatile private var server: ServerSocket? = null
     @Volatile private var output: DataOutputStream? = null
@@ -48,7 +56,7 @@ class TcpMessageTransport(
                 }
                 attach(accepted)
             } catch (error: Exception) {
-                if (!closed.get()) listener.onDisconnected(error.message ?: "Unable to host connection")
+                reportDisconnected(error.message ?: "Unable to host connection")
             }
         }
     }
@@ -81,7 +89,7 @@ class TcpMessageTransport(
                     }
                 }
             }
-            if (!closed.get()) listener.onDisconnected(lastError?.message ?: "Unable to connect")
+            reportDisconnected(lastError?.message ?: "Unable to connect")
         }
     }
 
@@ -92,33 +100,56 @@ class TcpMessageTransport(
         io.execute { readLoop(connected) }
     }
 
-    @Synchronized
+    /**
+     * Queue frames on a dedicated single writer so Compose/UI callbacks never block on socket I/O.
+     * A bounded queue prevents an offline or stalled peer from consuming unbounded memory.
+     */
     fun send(envelope: MessageEnvelope) {
-        check(!closed.get()) { "Transport is closed" }
-        val stream = output ?: throw IllegalStateException("No connected peer")
         val bytes = JSONObject()
             .put("type", TYPE_MESSAGE)
             .put("message", envelope.toJson())
             .toString()
             .toByteArray(Charsets.UTF_8)
-        require(bytes.size <= MAX_FRAME_BYTES) { "Message frame is too large" }
-        stream.writeInt(bytes.size)
-        stream.write(bytes)
-        stream.flush()
+        enqueueFrame(bytes)
     }
 
-    @Synchronized
     fun acknowledge(messageId: String) {
-        check(!closed.get()) { "Transport is closed" }
-        val stream = output ?: throw IllegalStateException("No connected peer")
+        require(messageId.isNotBlank() && messageId.length <= 64) { "Invalid acknowledgement ID" }
         val bytes = JSONObject()
             .put("type", TYPE_ACK)
             .put("id", messageId)
             .toString()
             .toByteArray(Charsets.UTF_8)
-        stream.writeInt(bytes.size)
-        stream.write(bytes)
-        stream.flush()
+        enqueueFrame(bytes)
+    }
+
+    private fun enqueueFrame(bytes: ByteArray) {
+        check(!closed.get()) { "Transport is closed" }
+        check(output != null) { "No connected peer" }
+        require(bytes.size in 1..MAX_FRAME_BYTES) { "Message frame is too large" }
+        try {
+            writer.execute {
+                try {
+                    check(!closed.get()) { "Transport is closed" }
+                    val stream = output ?: throw IllegalStateException("No connected peer")
+                    stream.writeInt(bytes.size)
+                    stream.write(bytes)
+                    stream.flush()
+                } catch (error: Exception) {
+                    val wasOpen = !closed.get()
+                    close()
+                    if (wasOpen) reportDisconnected(error.message ?: "Message write failed")
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            throw IllegalStateException("Message queue is full or transport is closing")
+        }
+    }
+
+    private fun reportDisconnected(reason: String) {
+        if (disconnectNotified.compareAndSet(false, true)) {
+            listener.onDisconnected(reason)
+        }
     }
 
     private fun readLoop(connected: Socket) {
@@ -151,7 +182,7 @@ class TcpMessageTransport(
         } finally {
             val wasOpen = !closed.get()
             close()
-            if (wasOpen) listener.onDisconnected(disconnectReason)
+            if (wasOpen) reportDisconnected(disconnectReason)
         }
     }
 
@@ -162,6 +193,7 @@ class TcpMessageTransport(
         socket = null
         server = null
         output = null
+        writer.shutdownNow()
         io.shutdownNow()
     }
 
