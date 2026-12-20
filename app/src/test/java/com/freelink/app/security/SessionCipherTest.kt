@@ -31,4 +31,31 @@ class SessionCipherTest {
         encrypted[encrypted.lastIndex] = (encrypted.last().toInt() xor 1).toByte()
         cipher.decrypt("message-456", encrypted)
     }
+
+    @Test(expected = IllegalStateException::class)
+    fun refusesEncryptionAfterDestroy() {
+        val cipher = SessionCipher(ByteArray(32) { 3 })
+        cipher.destroy()
+        cipher.encrypt("message-after-destroy", "hello".toByteArray())
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun refusesDecryptionAfterDestroy() {
+        val cipher = SessionCipher(ByteArray(32) { 4 })
+        val encrypted = cipher.encrypt("message-before-destroy", "hello".toByteArray())
+        cipher.destroy()
+        cipher.decrypt("message-before-destroy", encrypted)
+    }
+
+    @Test
+    fun copiesCallerKeyMaterial() {
+        val suppliedKey = ByteArray(32) { 5 }
+        val cipher = SessionCipher(suppliedKey)
+        suppliedKey.fill(0)
+        val plain = "key copy check".toByteArray()
+        val encrypted = cipher.encrypt("key-copy", plain)
+        assertArrayEquals(plain, cipher.decrypt("key-copy", encrypted))
+        cipher.destroy()
+    }
+
 }
