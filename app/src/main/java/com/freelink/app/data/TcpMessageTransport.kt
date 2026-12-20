@@ -58,8 +58,7 @@ class TcpMessageTransport(
             try {
                 val connected = Socket()
                 connected.connect(java.net.InetSocketAddress(hostAddress, port), CONNECT_TIMEOUT_MS)
-                connected.soTimeout = READ_TIMEOUT_MS
-                if (closed.get()) {
+                        if (closed.get()) {
                     connected.close()
                     return@execute
                 }
@@ -71,7 +70,6 @@ class TcpMessageTransport(
     }
 
     private fun attach(connected: Socket) {
-        connected.soTimeout = READ_TIMEOUT_MS
         socket = connected
         output = DataOutputStream(connected.getOutputStream())
         listener.onConnected()
@@ -134,8 +132,9 @@ class TcpMessageTransport(
         } catch (error: Exception) {
             if (!closed.get()) listener.onDisconnected(error.message ?: "Connection interrupted")
         } finally {
+            val wasOpen = !closed.get()
             close()
-            if (!closed.get()) listener.onDisconnected("Peer disconnected")
+            if (wasOpen) listener.onDisconnected("Peer disconnected")
         }
     }
 
@@ -153,7 +152,6 @@ class TcpMessageTransport(
         const val DEFAULT_PORT = 38_741
         const val MAX_FRAME_BYTES = 16 * 1024
         private const val CONNECT_TIMEOUT_MS = 12_000
-        private const val READ_TIMEOUT_MS = 45_000
         private const val TYPE_MESSAGE = "message"
         private const val TYPE_ACK = "ack"
     }
