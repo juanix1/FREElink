@@ -66,6 +66,19 @@ class DeviceIdentity {
         }
     }
 
+    fun deriveSessionKey(
+        peerPublicKeyBase64: String,
+        salt: ByteArray,
+        transcriptContext: ByteArray
+    ): ByteArray {
+        val sharedSecret = deriveAgreementSecret(peerPublicKeyBase64)
+        return try {
+            HkdfSha256.derive(sharedSecret, salt, transcriptContext, 32)
+        } finally {
+            sharedSecret.fill(0)
+        }
+    }
+
     private fun signingKeyPair(): KeyPair = getOrCreateKeyPair(
         SIGNING_ALIAS,
         KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
