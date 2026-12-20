@@ -12,14 +12,14 @@ The current `main` branch includes:
 - A Wi-Fi Direct connection controller and bounded length-prefixed TCP transport.
 - An experimental direct text chat screen with local message history.
 - SQLite message storage with Android Keystore AES-GCM encryption at rest. Android backup is disabled because the encryption key is device-bound.
-- Initial store-and-forward routing models and next-hop policy tests. These are not yet an active multi-hop relay.
+- Store-and-forward routing policy plus a version-2 SQLite queue for durable per-peer relay attempts, persisted decremented hop counts, and retry deadlines. The queue is not yet connected to the live TCP transport.
 - Android Keystore signing-key and ECDH key-agreement primitives that are not yet integrated into an authenticated live transport.
 
 ## Security and delivery limitations
 
 This build does **not** yet authenticate remote peers or encrypt messages in transit/end-to-end. Do not send sensitive or private information through it. A successful socket write is not proof of final delivery; the app should only mark a message delivered after receiving a recipient acknowledgement.
 
-The current TCP transport supports one connected peer at a time. The routing code is a foundation only: multi-hop forwarding, persistent relay attempts, and end-to-end acknowledgement across multiple hops are not implemented.
+The current TCP transport supports one connected peer at a time. Persistent per-peer relay attempts and hop decrements are now stored locally, but live multi-peer forwarding, authenticated relay receipts, and end-to-end acknowledgement across multiple hops are not implemented.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary and release gates. The [secure transport decision record](docs/SECURE_TRANSPORT_DECISION.md) explains why no cryptographic handshake library has been integrated yet and lists the requirements for selecting one.
 
