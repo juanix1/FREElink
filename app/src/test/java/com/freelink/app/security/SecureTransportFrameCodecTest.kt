@@ -25,12 +25,11 @@ class SecureTransportFrameCodecTest {
         val receiver = codec()
         val first = sender.encode(byteArrayOf(1))
         val second = sender.encode(byteArrayOf(2))
+        // Sequence 1 cannot arrive before sequence 0.
+        assertThrows(IllegalArgumentException::class.java) { receiver.decode(second) }
         assertArrayEquals(byteArrayOf(1), receiver.decode(first))
         assertThrows(IllegalArgumentException::class.java) { receiver.decode(first) }
-        assertThrows(IllegalArgumentException::class.java) { receiver.decode(second.copyOf().also {
-            // Change the sequence field while preserving the ciphertext.
-            it[12] = 1
-        }) }
+        assertArrayEquals(byteArrayOf(2), receiver.decode(second))
         sender.close()
         receiver.close()
     }
