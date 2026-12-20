@@ -19,7 +19,7 @@ The current `main` branch includes:
 
 This build does **not** yet authenticate remote peers or encrypt messages in transit/end-to-end. Do not send sensitive or private information through it. A successful socket write is not proof of final delivery; the app should only mark a message delivered after receiving a recipient acknowledgement.
 
-The current TCP transport supports one connected peer at a time. Persistent per-peer relay attempts and hop decrements are now stored locally, but live multi-peer forwarding, authenticated relay receipts, and end-to-end acknowledgement across multiple hops are not implemented.
+The current TCP transport supports one connected peer at a time. Persistent per-peer relay attempts, hop decrements, and bounded visited-device paths are stored locally. The routing policy excludes devices already on the path, but path metadata is not authenticated and the queue is not connected to live TCP. Live multi-peer forwarding, authenticated relay receipts, and end-to-end acknowledgement across multiple hops are not implemented.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary and release gates. The [secure transport decision record](docs/SECURE_TRANSPORT_DECISION.md) explains why no cryptographic handshake library has been integrated yet and lists the requirements for selecting one.
 
