@@ -190,6 +190,7 @@ class MainActivity : ComponentActivity() {
         messageStore = com.freelink.app.data.MessageStore(this)
         executeDatabaseTask {
             try {
+                messageStore?.pruneExpired()
                 val recent = messageStore?.recentMessages().orEmpty()
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
