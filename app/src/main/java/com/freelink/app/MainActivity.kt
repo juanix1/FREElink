@@ -408,6 +408,38 @@ class MainActivity : ComponentActivity() {
                         isMessageChannelConnected = true
                         connectionStatus = "Message channel connected"
                     }
+                    // Recover messages left in the durable outbox after a disconnect or restart.
+                    databaseExecutor.execute {
+                        try {
+                            val pending = messageStore?.pendingOutgoing().orEmpty()
+                            if (pending.isNotEmpty()) {
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) {
+                                        var sent = 0
+                                        pending.forEach { stored ->
+                                            try {
+                                                wifiSession?.send(stored.envelope)
+                                                sent++
+                                            } catch (_: Exception) {
+                                                // Leave unsent entries QUEUED for the next reconnect.
+                                            }
+                                        }
+                                        connectionStatus = if (sent > 0) {
+                                            "Re-sent $sent pending message(s); awaiting recipient acknowledgements"
+                                        } else {
+                                            "Connected. Pending outbox messages could not be sent yet."
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (error: Exception) {
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    connectionStatus = error.message ?: "Could not recover pending messages"
+                                }
+                            }
+                        }
+                    }
                 }
                 override fun onMessage(envelope: com.freelink.app.data.MessageEnvelope) {
                     // SQLite and Keystore operations must not run on the main thread.
