@@ -38,6 +38,9 @@ data class MessageEnvelope(
         require(payload.isNotBlank() && payload.length <= MAX_TEXT_LENGTH) {
             "Invalid message payload"
         }
+        require(payload.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) {
+            "Message payload exceeds the UTF-8 byte limit"
+        }
         require(payload.none { it.isISOControl() && it != '\n' && it != '\r' && it != '\t' }) {
             "Message payload contains unsupported control characters"
         }
@@ -102,6 +105,7 @@ data class MessageEnvelope(
         }
 
         const val MAX_TEXT_LENGTH = 8_000
+        const val MAX_PAYLOAD_BYTES = 8_000
     }
 }
 
