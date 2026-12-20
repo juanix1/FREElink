@@ -22,6 +22,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRelayAttemptsTable(db)
         if (oldVersion < 3) db.execSQL("ALTER TABLE messages ADD COLUMN route_path TEXT NOT NULL DEFAULT '[]'")
+        if (oldVersion < 4) db.execSQL("ALTER TABLE relay_attempts ADD COLUMN forwarded_route_path TEXT NOT NULL DEFAULT '[]'")
     }
 
     private fun createMessagesTable(db: SQLiteDatabase) {
@@ -57,6 +58,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
                 next_attempt_at INTEGER NOT NULL,
                 last_error TEXT,
                 updated_at INTEGER NOT NULL,
+                forwarded_route_path TEXT NOT NULL DEFAULT '[]',
                 PRIMARY KEY(message_id, peer_id)
             )
             """.trimIndent()
@@ -141,11 +143,8 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
             forwardedVisitedDeviceIds.distinct().size == forwardedVisitedDeviceIds.size) {
             "Invalid forwarded relay path"
         }
-        val routeValues = ContentValues().apply {
-            put("route_path", JSONArray().apply { forwardedVisitedDeviceIds.forEach { put(it) } }.toString())
-        }
-        db.update("messages", routeValues, "id = ?", arrayOf(messageId))
         val values = ContentValues().apply {
+            put("forwarded_route_path", JSONArray().apply { forwardedVisitedDeviceIds.forEach { put(it) } }.toString())
             put("message_id", messageId)
             put("peer_id", peerId)
             put("forwarded_hop_limit", forwardedHopLimit)
@@ -188,7 +187,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
             """
             SELECT m.id, m.sender_id, m.recipient_id, m.created_at, m.expires_at,
                    m.encrypted_payload, r.peer_id, r.forwarded_hop_limit,
-                   r.attempt_count, r.state, r.next_attempt_at, m.route_path
+                   r.attempt_count, r.state, r.next_attempt_at, r.forwarded_route_path
             FROM relay_attempts r
             INNER JOIN messages m ON m.id = r.message_id
             WHERE m.expires_at > ? AND r.next_attempt_at <= ?
@@ -395,7 +394,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
 
     companion object {
         private const val DATABASE_NAME = "freelink_messages.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
         const val RELAY_ACK_TIMEOUT_MILLIS = RelayRetrySchedule.ACK_TIMEOUT_MILLIS
         private const val MAX_RELAY_ATTEMPTS = RelayRetrySchedule.MAX_ATTEMPTS
     }
