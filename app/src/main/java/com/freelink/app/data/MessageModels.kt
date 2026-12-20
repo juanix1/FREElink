@@ -122,7 +122,7 @@ data class StoredMessage(
 
 /** Durable status for one message's forwarding attempt to one immediate peer. */
 enum class RelayAttemptState {
-    QUEUED, WAITING_ACK, RETRY, ACCEPTED, FAILED
+    QUEUED, WAITING_ACK, RETRY, ACCEPTED, FAILED, CANCELLED
 }
 
 data class PersistedRelayAttempt(
