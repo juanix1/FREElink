@@ -1,8 +1,14 @@
-# FREElink — Initial Architecture
+# FREElink — Architecture
 
 ## Product goal
 
 Explore phone-to-phone communication when normal internet access is unavailable. The first supported platform is Android.
+
+## Current implementation: Bluetooth LE discovery prototype
+
+The app now requests the Bluetooth permissions required by the Android version, advertises a shared FREElink service UUID, and scans for nearby phones advertising that UUID. Discovery runs while the app is open in the foreground.
+
+This is discovery only. It does not yet create a connected data channel, exchange messages, or relay traffic. Real-device validation is still pending.
 
 ## Planned layers
 
@@ -17,9 +23,11 @@ Explore phone-to-phone communication when normal internet access is unavailable.
 ## Development sequence
 
 - [x] Create native Android project and starter interface.
-- [ ] Confirm project builds in Android Studio.
-- [ ] Add Android permission and capability handling.
-- [ ] Implement nearby peer discovery.
+- [x] Confirm starter project builds in Android Studio on the user's computer.
+- [x] Add Android Bluetooth permission declarations and runtime permission handling.
+- [x] Add the first Bluetooth LE advertise-and-scan implementation.
+- [ ] Verify the updated discovery build in Android Studio.
+- [ ] Test discovery between two physical Android phones.
 - [ ] Implement a direct two-device text exchange.
 - [ ] Add encrypted message envelopes and acknowledgements.
 - [ ] Add multi-hop store-and-forward routing.
@@ -29,6 +37,6 @@ Explore phone-to-phone communication when normal internet access is unavailable.
 
 - A mesh cannot extend beyond the range of participating relay devices.
 - Android background execution and wireless permissions vary by OS version and manufacturer.
-- Bluetooth and Wi-Fi Direct availability and behavior differ between phone models.
+- Bluetooth LE advertising and scanning support differ between phone models; some devices may restrict either capability.
 - iOS interoperability requires a separate feasibility track; Android-specific Wi-Fi Direct is not a universal cross-platform transport.
 - The prototype must clearly distinguish a real connection from a simulated or unavailable feature.
