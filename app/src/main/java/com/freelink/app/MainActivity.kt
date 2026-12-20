@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
     private var localDeviceId: String = ""
     private var messageStore: com.freelink.app.data.MessageStore? = null
     private val databaseExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    @Volatile private var activityDestroyed = false
     private var wifiSession: com.freelink.app.data.WifiDirectSession? = null
 
     private var bluetoothAdapter: BluetoothAdapter? = null
@@ -186,7 +188,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         messageStore = com.freelink.app.data.MessageStore(this)
-        databaseExecutor.execute {
+        executeDatabaseTask {
             try {
                 val recent = messageStore?.recentMessages().orEmpty()
                 runOnUiThread {
@@ -409,7 +411,7 @@ class MainActivity : ComponentActivity() {
                         connectionStatus = "Message channel connected"
                     }
                     // Recover messages left in the durable outbox after a disconnect or restart.
-                    databaseExecutor.execute {
+                    executeDatabaseTask {
                         try {
                             val pending = messageStore?.pendingOutgoing().orEmpty()
                             if (pending.isNotEmpty()) {
@@ -443,7 +445,7 @@ class MainActivity : ComponentActivity() {
                 }
                 override fun onMessage(envelope: com.freelink.app.data.MessageEnvelope) {
                     // SQLite and Keystore operations must not run on the main thread.
-                    databaseExecutor.execute {
+                    executeDatabaseTask {
                         try {
                             val inserted = messageStore?.insert(
                                 envelope,
@@ -470,7 +472,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 override fun onAcknowledgement(messageId: String) {
-                    databaseExecutor.execute {
+                    executeDatabaseTask {
                         val updated = try {
                             messageStore?.acknowledgeOutgoing(messageId) ?: false
                         } catch (_: Exception) {
@@ -541,7 +543,7 @@ class MainActivity : ComponentActivity() {
 
     private fun clearMessageHistory() {
         connectionStatus = "Clearing local message history…"
-        databaseExecutor.execute {
+        executeDatabaseTask {
             try {
                 messageStore?.clearAllMessages()
                 runOnUiThread {
@@ -567,7 +569,7 @@ class MainActivity : ComponentActivity() {
         messageDraft = ""
         chatLines.add("Me: $body")
         connectionStatus = "Saving message to outbox…"
-        databaseExecutor.execute {
+        executeDatabaseTask {
             try {
                 // Persist before queueing the frame: a fast recipient may ACK immediately.
                 // Keep the state QUEUED until a recipient ACK confirms durable inbox storage.
@@ -638,11 +640,31 @@ class MainActivity : ComponentActivity() {
         status = "Discovery stopped."
     }
 
+    /**
+     * Serializes database work and safely ignores late transport callbacks after Activity teardown.
+     * The single-thread executor preserves ordering for writes, ACKs, and database closure.
+     */
+    private fun executeDatabaseTask(task: () -> Unit) {
+        if (activityDestroyed) return
+        try {
+            databaseExecutor.execute {
+                if (!activityDestroyed) task()
+            }
+        } catch (_: RejectedExecutionException) {
+            // A late Bluetooth/Wi-Fi callback may race with Activity destruction.
+        }
+    }
+
     override fun onDestroy() {
+        activityDestroyed = true
         stopWirelessOperations()
         wifiSession?.close()
-        // Queue database closure behind pending operations to avoid closing SQLite mid-write.
-        databaseExecutor.execute { messageStore?.close() }
+        // Queue database closure behind any operation already running, then reject new work.
+        try {
+            databaseExecutor.execute { messageStore?.close() }
+        } catch (_: RejectedExecutionException) {
+            messageStore?.close()
+        }
         databaseExecutor.shutdown()
         super.onDestroy()
     }
