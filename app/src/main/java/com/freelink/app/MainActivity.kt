@@ -388,14 +388,32 @@ class MainActivity : ComponentActivity() {
                 }
                 override fun onMessage(envelope: com.freelink.app.data.MessageEnvelope) {
                     runOnUiThread {
-                        chatLines.add("${envelope.senderId.take(8)}: ${envelope.payload}")
-                        messageStore?.insert(envelope, com.freelink.app.data.MessageState.DELIVERED, true)
+                        try {
+                            val inserted = messageStore?.insert(
+                                envelope,
+                                com.freelink.app.data.MessageState.DELIVERED,
+                                true
+                            ) ?: false
+                            if (inserted) {
+                                chatLines.add("${envelope.senderId.take(8)}: ${envelope.payload}")
+                            }
+                            // Acknowledge only after the inbox write succeeds. Re-ack duplicates
+                            // so a sender can recover if the previous ACK was lost.
+                            wifiSession?.acknowledge(envelope.id)
+                        } catch (error: Exception) {
+                            connectionStatus = error.message ?: "Could not save incoming message"
+                        }
                     }
-                    try { wifiSession?.acknowledge(envelope.id) } catch (_: Exception) {}
                 }
                 override fun onAcknowledgement(messageId: String) {
-                    messageStore?.updateState(messageId, com.freelink.app.data.MessageState.DELIVERED)
-                    runOnUiThread { connectionStatus = "Message acknowledged by connected peer" }
+                    val updated = try {
+                        messageStore?.acknowledgeOutgoing(messageId) ?: false
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (updated) {
+                        runOnUiThread { connectionStatus = "Message acknowledged by connected peer" }
+                    }
                 }
                 override fun onDisconnected(reason: String) {
                     runOnUiThread {
