@@ -45,59 +45,85 @@ class TcpMessageTransport(
     @Volatile private var output: DataOutputStream? = null
 
     fun host(port: Int = DEFAULT_PORT) {
-        io.execute {
-            try {
-                val listening = ServerSocket(port, 1, InetAddress.getByName("0.0.0.0"))
-                server = listening
-                val accepted = listening.accept()
-                if (closed.get()) {
-                    accepted.close()
-                    return@execute
+        check(!closed.get()) { "Transport is closed" }
+        try {
+            io.execute {
+                try {
+                    val listening = ServerSocket(port, 1, InetAddress.getByName("0.0.0.0"))
+                    if (closed.get()) {
+                        listening.close()
+                        return@execute
+                    }
+                    server = listening
+                    val accepted = listening.accept()
+                    if (closed.get()) {
+                        accepted.close()
+                        return@execute
+                    }
+                    attach(accepted)
+                } catch (error: Exception) {
+                    if (!closed.get()) reportDisconnected(error.message ?: "Unable to host connection")
                 }
-                attach(accepted)
-            } catch (error: Exception) {
-                reportDisconnected(error.message ?: "Unable to host connection")
             }
+        } catch (_: RejectedExecutionException) {
+            if (!closed.get()) reportDisconnected("Transport is closing")
         }
     }
 
     fun connect(hostAddress: String, port: Int = DEFAULT_PORT) {
-        io.execute {
-            var lastError: Exception? = null
-            for (attempt in 1..CONNECT_ATTEMPTS) {
-                if (closed.get()) return@execute
-                val connected = Socket()
-                try {
-                    connected.connect(
-                        java.net.InetSocketAddress(hostAddress, port),
-                        CONNECT_TIMEOUT_MS
-                    )
-                    if (closed.get()) {
-                        connected.close()
-                        return@execute
-                    }
-                    attach(connected)
-                    return@execute
-                } catch (error: Exception) {
-                    lastError = error
-                    try { connected.close() } catch (_: Exception) {}
-                    if (attempt < CONNECT_ATTEMPTS) {
-                        try { Thread.sleep(RETRY_DELAY_MS * attempt) } catch (_: InterruptedException) {
-                            Thread.currentThread().interrupt()
+        check(!closed.get()) { "Transport is closed" }
+        try {
+            io.execute {
+                var lastError: Exception? = null
+                for (attempt in 1..CONNECT_ATTEMPTS) {
+                    if (closed.get()) return@execute
+                    val connected = Socket()
+                    try {
+                        connected.connect(
+                            java.net.InetSocketAddress(hostAddress, port),
+                            CONNECT_TIMEOUT_MS
+                        )
+                        if (closed.get()) {
+                            connected.close()
                             return@execute
+                        }
+                        attach(connected)
+                        return@execute
+                    } catch (error: Exception) {
+                        lastError = error
+                        try { connected.close() } catch (_: Exception) {}
+                        if (attempt < CONNECT_ATTEMPTS) {
+                            try { Thread.sleep(RETRY_DELAY_MS * attempt) } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                return@execute
+                            }
                         }
                     }
                 }
+                if (!closed.get()) reportDisconnected(lastError?.message ?: "Unable to connect")
             }
-            reportDisconnected(lastError?.message ?: "Unable to connect")
+        } catch (_: RejectedExecutionException) {
+            if (!closed.get()) reportDisconnected("Transport is closing")
         }
     }
 
+    @Synchronized
     private fun attach(connected: Socket) {
-        socket = connected
-        output = DataOutputStream(connected.getOutputStream())
-        listener.onConnected()
-        io.execute { readLoop(connected) }
+        if (closed.get()) {
+            try { connected.close() } catch (_: Exception) {}
+            return
+        }
+        try {
+            socket = connected
+            output = DataOutputStream(connected.getOutputStream())
+            listener.onConnected()
+            if (closed.get()) return
+            io.execute { readLoop(connected) }
+        } catch (error: Exception) {
+            try { connected.close() } catch (_: Exception) {}
+            close()
+            if (!closed.get()) reportDisconnected(error.message ?: "Unable to attach socket")
+        }
     }
 
     /**
@@ -186,6 +212,7 @@ class TcpMessageTransport(
         }
     }
 
+    @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         try { socket?.close() } catch (_: Exception) {}
