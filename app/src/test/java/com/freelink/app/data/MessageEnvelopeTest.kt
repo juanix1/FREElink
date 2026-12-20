@@ -88,4 +88,19 @@ class MessageEnvelopeTest {
         val json = MessageEnvelope.text("a", "b", oversized).toJson()
         MessageEnvelope.fromJson(json)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsPayloadThatExceedsUtf8ByteLimit() {
+        // Each emoji uses four UTF-8 bytes but only two UTF-16 code units.
+        val oversizedUtf8 = "😀".repeat(MessageEnvelope.MAX_PAYLOAD_BYTES / 4 + 1)
+        MessageEnvelope.text("sender", "recipient", oversizedUtf8)
+    }
+
+    @Test
+    fun acceptsPayloadAtUtf8ByteLimit() {
+        val exactLimit = "😀".repeat(MessageEnvelope.MAX_PAYLOAD_BYTES / 4)
+        val message = MessageEnvelope.text("sender", "recipient", exactLimit)
+        assertEquals(MessageEnvelope.MAX_PAYLOAD_BYTES, message.payload.toByteArray(Charsets.UTF_8).size)
+    }
+
 }
