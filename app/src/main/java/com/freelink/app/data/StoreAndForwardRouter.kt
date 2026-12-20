@@ -12,7 +12,9 @@ class StoreAndForwardRouter(
 ) {
     fun acceptIncoming(envelope: MessageEnvelope): IncomingDecision {
         if (envelope.isExpired()) return IncomingDecision.Rejected("Message expired")
-        if (envelope.senderId == localDeviceId) return IncomingDecision.Rejected("Self-originated loop")
+        if (envelope.senderId == localDeviceId || localDeviceId in envelope.visitedDeviceIds) {
+            return IncomingDecision.Rejected("Relay path already contains this device")
+        }
         val inserted = store.insert(envelope, MessageState.QUEUED, received = true)
         return if (inserted) IncomingDecision.Accepted() else IncomingDecision.Duplicate
     }
