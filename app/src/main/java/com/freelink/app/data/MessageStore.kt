@@ -153,6 +153,23 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         nowMillis: Long = System.currentTimeMillis(),
         limit: Int = 100
     ): List<PersistedRelayAttempt> {
+        val db = writableDatabase
+        db.execSQL(
+            """
+            UPDATE relay_attempts
+            SET state = CASE WHEN attempt_count >= ? THEN ? ELSE ? END,
+                updated_at = ?
+            WHERE state = ? AND next_attempt_at <= ?
+            """.trimIndent(),
+            arrayOf(
+                MAX_RELAY_ATTEMPTS,
+                RelayAttemptState.FAILED.name,
+                RelayAttemptState.RETRY.name,
+                nowMillis,
+                RelayAttemptState.WAITING_ACK.name,
+                nowMillis
+            )
+        )
         val results = mutableListOf<PersistedRelayAttempt>()
         readableDatabase.rawQuery(
             """
@@ -199,13 +216,6 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     /** A socket write is not delivery; this only records that a send was attempted. */
     @Synchronized
     fun markRelayAttemptSent(messageId: String, peerId: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
-        val values = ContentValues().apply {
-            put("state", RelayAttemptState.WAITING_ACK.name)
-            put("attempt_count", "attempt_count + 1")
-            put("next_attempt_at", nowMillis + RELAY_ACK_TIMEOUT_MILLIS)
-            put("last_error", "")
-            put("updated_at", nowMillis)
-        }
         // Increment atomically in SQL rather than storing an expression as a literal value.
         val db = writableDatabase
         return db.compileStatement(
