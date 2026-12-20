@@ -12,7 +12,13 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
 import android.os.Bundle
 import android.os.ParcelUuid
@@ -51,12 +57,11 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
     companion object {
-        // Shared service identifier: only devices advertising this UUID appear in FREElink discovery.
         private val FREELINK_SERVICE_UUID =
             ParcelUuid.fromString("8c2e6f10-7a4b-4d91-a5c3-1f0e9b7d6201")
     }
 
-    private var status by mutableStateOf("Ready to discover nearby FREElink phones")
+    private var status by mutableStateOf("Ready to discover nearby devices")
     private var isDiscovering by mutableStateOf(false)
     private val nearbyDevices = mutableStateMapOf<String, String>()
 
@@ -64,59 +69,95 @@ class MainActivity : ComponentActivity() {
     private var bleScanner: BluetoothLeScanner? = null
     private var bleAdvertiser: BluetoothLeAdvertiser? = null
 
+    private var wifiP2pManager: WifiP2pManager? = null
+    private var wifiP2pChannel: WifiP2pManager.Channel? = null
+    private var wifiReceiverRegistered = false
+
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            if (results.values.all { it } || hasRequiredPermissions()) {
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            if (hasRequiredPermissions()) {
                 startDiscovery()
             } else {
-                status = "Bluetooth permissions are required to find nearby FREElink phones."
+                status = "Nearby-device permissions are needed. Allow them in App settings and try again."
             }
         }
+
+    private val wifiDirectReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
+                    val state = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1)
+                    if (state == WifiP2pManager.WIFI_P2P_STATE_ENABLED) {
+                        discoverWifiDirectPeers()
+                    } else {
+                        status = "Wi-Fi Direct is disabled. Turn on Wi-Fi and try again."
+                    }
+                }
+
+                WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> {
+                    if (hasRequiredPermissions()) {
+                        try {
+                            wifiP2pManager?.requestPeers(wifiP2pChannel) { peers ->
+                                val found = peers.deviceList
+                                runOnUiThread {
+                                    found.forEach { device ->
+                                        val label = device.deviceName
+                                            ?.takeIf { it.isNotBlank() }
+                                            ?: "Wi-Fi Direct device"
+                                        nearbyDevices["wifi:${device.deviceAddress}"] = "$label (Wi-Fi Direct)"
+                                    }
+                                    updateDiscoveryStatus()
+                                }
+                            }
+                        } catch (_: SecurityException) {
+                            status = "Wi-Fi Direct permission was denied."
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device
             val displayName = try {
-                device.name?.takeIf { it.isNotBlank() } ?: "Nearby FREElink phone"
+                device.name?.takeIf { it.isNotBlank() } ?: "FREElink device"
             } catch (_: SecurityException) {
-                "Nearby FREElink phone"
+                "FREElink device"
             }
             runOnUiThread {
-                nearbyDevices[device.address] = displayName
-                status = if (nearbyDevices.isEmpty()) {
-                    "Searching for FREElink phones…"
-                } else {
-                    "Found ${nearbyDevices.size} nearby FREElink phone(s)"
-                }
+                nearbyDevices["ble:${device.address}"] = "$displayName (Bluetooth LE)"
+                updateDiscoveryStatus()
             }
         }
 
         override fun onScanFailed(errorCode: Int) {
             runOnUiThread {
-                status = "Bluetooth scan failed (code $errorCode). Try again."
-                isDiscovering = false
+                status = "Bluetooth scan failed (code $errorCode). Wi-Fi Direct discovery may still work."
             }
         }
     }
 
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-            runOnUiThread {
-                if (isDiscovering) status = "Visible to nearby FREElink phones. Searching…"
-            }
+            runOnUiThread { updateDiscoveryStatus() }
         }
 
         override fun onStartFailure(errorCode: Int) {
             runOnUiThread {
-                status = "This phone cannot advertise right now (code $errorCode). Scanning may still work."
+                status = "Bluetooth advertising unavailable (code $errorCode). Other discovery may still work."
             }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val manager = getSystemService(BluetoothManager::class.java)
-        bluetoothAdapter = manager?.adapter
+        val bluetoothManager = getSystemService(BluetoothManager::class.java)
+        bluetoothAdapter = bluetoothManager?.adapter
+
+        wifiP2pManager = getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
+        wifiP2pChannel = wifiP2pManager?.initialize(this, mainLooper, null)
 
         setContent {
             MaterialTheme(
@@ -139,15 +180,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requiredPermissions(): Array<String> {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_SCAN,
-                Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.BLUETOOTH_ADVERTISE
-            )
+        val permissions = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permissions += Manifest.permission.BLUETOOTH_SCAN
+            permissions += Manifest.permission.BLUETOOTH_CONNECT
+            permissions += Manifest.permission.BLUETOOTH_ADVERTISE
         } else {
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+            permissions += Manifest.permission.ACCESS_FINE_LOCATION
         }
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            permissions += Manifest.permission.NEARBY_WIFI_DEVICES
+        } else if (Build.VERSION.SDK_INT <= 32 &&
+            Manifest.permission.ACCESS_FINE_LOCATION !in permissions
+        ) {
+            permissions += Manifest.permission.ACCESS_FINE_LOCATION
+        }
+        return permissions.toTypedArray()
     }
 
     private fun hasRequiredPermissions(): Boolean =
@@ -156,8 +205,8 @@ class MainActivity : ComponentActivity() {
         }
 
     private fun requestPermissionsAndDiscover() {
-        if (bluetoothAdapter == null) {
-            status = "Bluetooth is not available on this phone."
+        if (bluetoothAdapter == null && wifiP2pManager == null) {
+            status = "This phone does not expose Bluetooth or Wi-Fi Direct."
             return
         }
         if (!hasRequiredPermissions()) {
@@ -170,40 +219,48 @@ class MainActivity : ComponentActivity() {
     @Suppress("MissingPermission")
     private fun startDiscovery() {
         if (!hasRequiredPermissions()) {
-            status = "Bluetooth permission is missing. Please allow it and try again."
+            status = "Nearby-device permission is missing. Allow it and try again."
             return
         }
 
+        stopWirelessOperations()
+        nearbyDevices.clear()
+        isDiscovering = true
+        status = "Starting Bluetooth and Wi-Fi Direct discovery…"
+
+        startBluetoothDiscovery()
+        startWifiDirectDiscovery()
+    }
+
+    @Suppress("MissingPermission")
+    private fun startBluetoothDiscovery() {
         val adapter = bluetoothAdapter
         if (adapter == null) {
-            status = "Bluetooth is not available on this phone."
+            status = "Bluetooth is unavailable; checking Wi-Fi Direct instead."
             return
         }
         if (!adapter.isEnabled) {
-            status = "Please turn on Bluetooth, then tap Find nearby devices again."
+            status = "Turn on Bluetooth and Wi-Fi, then tap Find nearby devices again."
             return
         }
 
         val scanner = adapter.bluetoothLeScanner
         val advertiser = adapter.bluetoothLeAdvertiser
         if (scanner == null) {
-            status = "Bluetooth LE scanning is unavailable on this phone."
+            status = "Bluetooth LE scanning unavailable; checking Wi-Fi Direct instead."
             return
         }
 
-        stopBluetoothOperations()
-        nearbyDevices.clear()
-        bleScanner = scanner
-        bleAdvertiser = advertiser
-
         try {
+            bleScanner = scanner
+            bleAdvertiser = advertiser
             val filter = ScanFilter.Builder()
                 .setServiceUuid(FREELINK_SERVICE_UUID)
                 .build()
-            val scanSettings = ScanSettings.Builder()
+            val settings = ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                 .build()
-            scanner.startScan(listOf(filter), scanSettings, scanCallback)
+            scanner.startScan(listOf(filter), settings, scanCallback)
 
             if (advertiser != null) {
                 val advertiseSettings = AdvertiseSettings.Builder()
@@ -217,19 +274,71 @@ class MainActivity : ComponentActivity() {
                     .build()
                 advertiser.startAdvertising(advertiseSettings, advertiseData, advertiseCallback)
             }
-
-            isDiscovering = true
-            status = "Searching for nearby FREElink phones… Keep this screen open."
-        } catch (securityException: SecurityException) {
-            status = "Bluetooth permission was denied. Allow it in Settings and try again."
-            isDiscovering = false
+        } catch (_: SecurityException) {
+            status = "Bluetooth permission denied; Wi-Fi Direct discovery may still work."
         } catch (exception: Exception) {
-            status = "Could not start Bluetooth discovery: ${exception.message ?: "unknown error"}"
-            isDiscovering = false
+            status = "Bluetooth could not start: ${exception.message ?: "unknown error"}"
         }
     }
 
-    private fun stopBluetoothOperations() {
+    private fun startWifiDirectDiscovery() {
+        val manager = wifiP2pManager
+        val channel = wifiP2pChannel
+        if (manager == null || channel == null) {
+            status = "Wi-Fi Direct is not supported on this phone; Bluetooth discovery may still work."
+            return
+        }
+
+        if (!wifiReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
+                addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(wifiDirectReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(wifiDirectReceiver, filter)
+            }
+            wifiReceiverRegistered = true
+        }
+        discoverWifiDirectPeers()
+    }
+
+    @Suppress("MissingPermission")
+    private fun discoverWifiDirectPeers() {
+        val manager = wifiP2pManager ?: return
+        val channel = wifiP2pChannel ?: return
+        try {
+            manager.discoverPeers(channel, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    runOnUiThread { updateDiscoveryStatus() }
+                }
+
+                override fun onFailure(reason: Int) {
+                    runOnUiThread {
+                        status = "Wi-Fi Direct discovery unavailable (code $reason). Bluetooth scanning may still work."
+                    }
+                }
+            })
+        } catch (_: SecurityException) {
+            status = "Wi-Fi Direct permission denied. Check Nearby devices permission."
+        } catch (exception: Exception) {
+            status = "Wi-Fi Direct could not start: ${exception.message ?: "unknown error"}"
+        }
+    }
+
+    private fun updateDiscoveryStatus() {
+        if (isDiscovering) {
+            status = if (nearbyDevices.isEmpty()) {
+                "Searching with Bluetooth LE and Wi-Fi Direct. Keep this screen open."
+            } else {
+                "Found ${nearbyDevices.size} nearby wireless peer(s). Discovery only; not connected yet."
+            }
+        }
+    }
+
+    private fun stopWirelessOperations() {
         try {
             bleScanner?.stopScan(scanCallback)
         } catch (_: SecurityException) {
@@ -240,16 +349,24 @@ class MainActivity : ComponentActivity() {
         }
         bleScanner = null
         bleAdvertiser = null
+
+        if (wifiReceiverRegistered) {
+            try {
+                unregisterReceiver(wifiDirectReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            wifiReceiverRegistered = false
+        }
     }
 
     private fun stopDiscovery() {
-        stopBluetoothOperations()
+        stopWirelessOperations()
         isDiscovering = false
         status = "Discovery stopped."
     }
 
     override fun onDestroy() {
-        stopBluetoothOperations()
+        stopWirelessOperations()
         super.onDestroy()
     }
 }
@@ -261,14 +378,9 @@ private fun FreeLinkHome(
     devices: List<String>,
     onDiscoveryClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Color(0xFF071411)
-    ) {
+    Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF071411)) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
+            modifier = Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
@@ -292,7 +404,7 @@ private fun FreeLinkHome(
                     Text("YOUR NETWORK", color = Color(0xFFB4C8C0), fontSize = 12.sp)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        if (devices.isEmpty()) "No devices found yet" else "${devices.size} nearby device(s)",
+                        if (devices.isEmpty()) "No devices found yet" else "${devices.size} nearby peer(s)",
                         color = Color.White,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold
@@ -307,7 +419,7 @@ private fun FreeLinkHome(
             }
 
             if (devices.isNotEmpty()) {
-                Text("NEARBY FREElink PHONES", color = Color(0xFF64E6C2), fontWeight = FontWeight.Bold)
+                Text("NEARBY WIRELESS PEERS", color = Color(0xFF64E6C2), fontWeight = FontWeight.Bold)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(devices) { name ->
                         Card(
@@ -322,7 +434,7 @@ private fun FreeLinkHome(
 
             Spacer(modifier = Modifier.weight(1f))
             Text(
-                "STAGE 2 • BLUETOOTH DISCOVERY • VERSION 0.2.0",
+                "STAGE 2 • BLUETOOTH + WI-FI DIRECT • VERSION 0.3.0",
                 modifier = Modifier.align(Alignment.CenterHorizontally),
                 color = Color(0xFF6F8980),
                 fontSize = 10.sp
