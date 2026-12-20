@@ -17,7 +17,20 @@ class RelayRoutingPolicyTest {
             )
         )
 
-        assertEquals(listOf("next-relay", "destination"), nextHops)
+        assertEquals(listOf("destination"), nextHops)
+    }
+
+    @Test
+    fun fallsBackToOtherPeersWhenRecipientIsNotConnected() {
+        val message = MessageEnvelope.text("origin", "far-away-recipient", "hello")
+        val nextHops = RelayRoutingPolicy.selectNextHops(
+            envelope = message,
+            localDeviceId = "relay",
+            ingressPeerId = "previous-relay",
+            connectedPeerIds = listOf("next-a", "next-b")
+        )
+
+        assertEquals(listOf("next-a", "next-b"), nextHops)
     }
 
     @Test
