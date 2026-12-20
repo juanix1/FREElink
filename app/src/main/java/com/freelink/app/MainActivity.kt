@@ -587,6 +587,12 @@ class MainActivity : ComponentActivity() {
     private fun sendMessage() {
         val body = messageDraft.trim()
         if (body.isEmpty()) return
+        val targetSession = wifiSession
+        val targetGeneration = wifiSessionGeneration
+        if (!isMessageChannelConnected || targetSession == null) {
+            connectionStatus = "Connect to a peer before sending."
+            return
+        }
         val envelope = com.freelink.app.data.MessageEnvelope.text(localDeviceId, "direct-peer", body)
         messageDraft = ""
         connectionStatus = "Saving message to outbox…"
@@ -602,11 +608,19 @@ class MainActivity : ComponentActivity() {
                 if (!stored) throw IllegalStateException("Message could not be saved to the local outbox")
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        // Show the message only after it is safely persisted in the outbox.
+                        // Never send a delayed database result through a different peer session.
+                        // The durable outbox entry remains queued if the connection changed.
                         chatLines.add("Me: $body")
+                        if (
+                            wifiSessionGeneration != targetGeneration ||
+                            wifiSession !== targetSession ||
+                            !isMessageChannelConnected
+                        ) {
+                            connectionStatus = "Saved to outbox. Connection changed before sending; reconnect to retry."
+                            return@runOnUiThread
+                        }
                         try {
-                            wifiSession?.send(envelope)
-                                ?: throw IllegalStateException("No connected Wi-Fi Direct peer")
+                            targetSession.send(envelope)
                             connectionStatus = "Message queued; waiting for recipient acknowledgement"
                         } catch (sendError: Exception) {
                             // Keep the durable outbox entry for a later retry instead of losing it.
