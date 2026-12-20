@@ -34,7 +34,7 @@ See [SECURITY.md](SECURITY.md) for the current threat boundary and release gates
 
 ## Store-and-forward status
 
-The repository contains a message envelope, local persistence, expiry/deduplication logic, and a next-hop selection policy. A version-2 SQLite migration now persists per-peer relay attempts, the decremented hop count, attempt count, retry deadline, and immediate-hop acceptance state. The router exposes methods to enqueue and recover due relay attempts. These APIs are not yet connected to live TCP peer sessions, and the current wire protocol has no authenticated relay-receipt frame or end-to-end acknowledgement correlation. Therefore, FREElink still does not provide working multi-hop relay.
+The repository contains a message envelope, local persistence, expiry/deduplication logic, and a next-hop selection policy. Version-2 SQLite migration persists per-peer relay attempts, decremented hop counts, attempt counts, retry deadlines, and immediate-hop acceptance state. Version 3 persists a bounded visited-device path in each message and the relay queue uses it to avoid routing back through devices already on that path. This is loop suppression, not authenticated routing: path entries are currently unauthenticated message metadata and can be forged. The router exposes methods to enqueue and recover due relay attempts. These APIs are not yet connected to live TCP peer sessions, and the current wire protocol has no authenticated relay-receipt frame or end-to-end acknowledgement correlation. Therefore, FREElink still does not provide working multi-hop relay.
 
 ## Planned layers
 
@@ -63,6 +63,7 @@ The repository contains a message envelope, local persistence, expiry/deduplicat
 - [ ] Add replay protection, handshake downgrade rejection, and key lifecycle handling.
 - [ ] Integrate `PeerSessionRegistry` with authenticated live TCP sessions and implement multi-peer transport.
 - [x] Add durable per-peer forwarding-attempt storage, retry deadlines, and persisted hop decrements.
+- [x] Persist bounded visited-device paths and exclude visited peers during route selection.
 - [ ] Integrate durable relay attempts with authenticated live TCP peer sessions and acknowledgement correlation.
 - [ ] Integrate the router with authenticated live peer sessions.
 - [ ] Complete two-device direct messaging and three-device relay tests.
