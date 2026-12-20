@@ -15,10 +15,17 @@ class StoreAndForwardRouter(
         return if (inserted) IncomingDecision.Accepted else IncomingDecision.Duplicate
     }
 
-    fun messagesToForward(excludedPeerId: String? = null): List<MessageEnvelope> =
+    /**
+     * Returns eligible envelopes with a decremented hop limit.
+     *
+     * Last-hop exclusion is deliberately not attempted here: senderId identifies
+     * the original author, not the peer that most recently forwarded the packet.
+     * A transport/router integration must track the immediate ingress peer before
+     * selecting egress peers, otherwise the message may bounce between relays.
+     */
+    fun messagesToForward(): List<MessageEnvelope> =
         store.queuedForRelay().map { it.envelope }
             .filter { it.recipientId != localDeviceId && it.canRelay() }
-            .filter { excludedPeerId == null || it.senderId != excludedPeerId }
             .map { it.forwarded() }
 
     fun acknowledgeFinalDelivery(messageId: String) {
