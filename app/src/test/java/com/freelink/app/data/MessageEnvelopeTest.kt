@@ -37,6 +37,18 @@ class MessageEnvelopeTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun rejectsBlankSenderIdentity() {
+        val valid = MessageEnvelope.text("a", "b", "hello")
+        MessageEnvelope.fromJson(valid.copy(senderId = " ").toJson())
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsInvalidExpiryTimestamp() {
+        val valid = MessageEnvelope.text("a", "b", "hello")
+        MessageEnvelope.fromJson(valid.copy(expiresAtMillis = valid.createdAtMillis).toJson())
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun rejectsOversizedPayload() {
         val oversized = "x".repeat(MessageEnvelope.MAX_TEXT_LENGTH + 1)
         val json = MessageEnvelope.text("a", "b", oversized).toJson()
