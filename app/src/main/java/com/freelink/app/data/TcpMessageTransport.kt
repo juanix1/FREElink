@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class TcpMessageTransport(
     private val listener: Listener,
-    private private val io: ExecutorService = Executors.newCachedThreadPool()
+    private val io: ExecutorService = Executors.newCachedThreadPool()
 ) : Closeable {
     interface Listener {
         fun onConnected()
