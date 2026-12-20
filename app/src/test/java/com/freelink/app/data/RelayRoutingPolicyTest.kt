@@ -48,6 +48,17 @@ class RelayRoutingPolicyTest {
     }
 
     @Test
+    fun doesNotSelectAnyPeerWhenEveryCandidateIsAlreadyVisited() {
+        val message = MessageEnvelope.text("origin", "destination", "hello")
+            .forwardedBy("relay-one")
+        val candidates = RelayRoutingPolicy.selectNextHops(
+            message, "relay-two", "relay-one",
+            listOf("origin", "relay-one", "relay-two")
+        )
+        assertTrue(candidates.isEmpty())
+    }
+
+    @Test
     fun refusesExpiredOrZeroHopMessages() {
         val message = MessageEnvelope.text("origin", "destination", "hello")
         assertTrue(
