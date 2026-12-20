@@ -118,3 +118,17 @@ data class StoredMessage(
     val state: MessageState,
     val received: Boolean
 )
+
+
+/** Durable status for one message's forwarding attempt to one immediate peer. */
+enum class RelayAttemptState {
+    QUEUED, WAITING_ACK, RETRY, ACCEPTED, FAILED
+}
+
+data class PersistedRelayAttempt(
+    val peerId: String,
+    val envelope: MessageEnvelope,
+    val attemptCount: Int,
+    val state: RelayAttemptState,
+    val nextAttemptAtMillis: Long
+)
