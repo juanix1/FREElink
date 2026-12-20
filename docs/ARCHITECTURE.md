@@ -16,7 +16,7 @@ The feature branch now contains a bounded, length-prefixed TCP transport for a W
 
 ## Device identity foundation under development
 
-The feature branch includes Android Keystore P-256 signing and ECDH key-pair primitives. The signing key fingerprint can be shown for out-of-band peer verification; the ECDH helper returns a raw shared secret and must only be used after a reviewed authenticated handshake and HKDF-SHA256 transcript derivation. These primitives are not yet integrated into the TCP protocol, peer trust store, or message encryption. Until that work is complete, direct transport is experimental and must not carry sensitive content.
+The feature branch includes Android Keystore P-256 signing and ECDH key-pair primitives plus an RFC 5869 HKDF-SHA256 implementation with a published test vector. The signing key fingerprint can be shown for out-of-band peer verification; the ECDH helper and HKDF session-key derivation must only be used after a reviewed authenticated handshake and transcript-bound context derivation. These primitives are not yet integrated into the TCP protocol, peer trust store, or message encryption. Until that work is complete, direct transport is experimental and must not carry sensitive content.
 
 ## Planned layers
 
