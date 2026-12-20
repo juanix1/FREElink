@@ -16,21 +16,38 @@ class StoreAndForwardRouter(
     }
 
     /**
-     * Returns eligible envelopes with a decremented hop limit.
+     * Builds candidate next hops from queued messages and the currently connected peers.
+     * The caller must provide the authenticated immediate ingress peer for each message.
      *
-     * Last-hop exclusion is deliberately not attempted here: senderId identifies
-     * the original author, not the peer that most recently forwarded the packet.
-     * A transport/router integration must track the immediate ingress peer before
-     * selecting egress peers, otherwise the message may bounce between relays.
+     * This is a routing-policy foundation only: attempts and decremented hop limits are not
+     * persisted, acknowledgements are not correlated to individual next hops, and the live
+     * TCP transport does not yet invoke this method as a multi-hop relay.
      */
-    fun messagesToForward(): List<MessageEnvelope> =
-        store.queuedForRelay().map { it.envelope }
-            .filter { it.recipientId != localDeviceId && it.canRelay() }
-            .map { it.forwarded() }
+    fun messagesToForward(
+        ingressPeerId: String,
+        connectedPeerIds: Collection<String>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<ForwardingCandidate> =
+        store.queuedForRelay(nowMillis).flatMap { stored ->
+            RelayRoutingPolicy.selectNextHops(
+                envelope = stored.envelope,
+                localDeviceId = localDeviceId,
+                ingressPeerId = ingressPeerId,
+                connectedPeerIds = connectedPeerIds,
+                nowMillis = nowMillis
+            ).map { peerId ->
+                ForwardingCandidate(peerId, stored.envelope.forwarded())
+            }
+        }
 
     fun acknowledgeFinalDelivery(messageId: String) {
         store.updateState(messageId, MessageState.DELIVERED)
     }
+
+    data class ForwardingCandidate(
+        val peerId: String,
+        val envelope: MessageEnvelope
+    )
 
     sealed class IncomingDecision {
         data object Duplicate : IncomingDecision()
