@@ -49,6 +49,40 @@ class MessageEnvelopeTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
+    fun rejectsMessageExpiryBeyondMaximumLifetime() {
+        val now = System.currentTimeMillis()
+        MessageEnvelope(
+            senderId = "a",
+            recipientId = "b",
+            createdAtMillis = now,
+            expiresAtMillis = now + MessageEnvelope.DEFAULT_TTL_MILLIS + 1,
+            payload = "hello"
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsCreationTimestampTooFarInFuture() {
+        val future = System.currentTimeMillis() + MessageEnvelope.MAX_FUTURE_SKEW_MILLIS + 1
+        MessageEnvelope(
+            senderId = "a",
+            recipientId = "b",
+            createdAtMillis = future,
+            expiresAtMillis = future + 1_000,
+            payload = "hello"
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsControlCharactersInDeviceIdentity() {
+        MessageEnvelope.text("sender\\u0000device", "recipient", "hello")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsUnsupportedControlCharactersInPayload() {
+        MessageEnvelope.text("sender", "recipient", "hello\\u0000world")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
     fun rejectsOversizedPayload() {
         val oversized = "x".repeat(MessageEnvelope.MAX_TEXT_LENGTH + 1)
         val json = MessageEnvelope.text("a", "b", oversized).toJson()
