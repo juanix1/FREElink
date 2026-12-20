@@ -34,7 +34,7 @@ See [SECURITY.md](SECURITY.md) for the current threat boundary and release gates
 
 ## Store-and-forward status
 
-The repository contains a message envelope, local persistence, expiry/deduplication logic, and a next-hop selection policy. The router is not yet connected to live TCP peer sessions. It does not yet persist per-peer forwarding attempts, durable hop-count decrements, or end-to-end acknowledgement correlation across multiple hops. Therefore, FREElink does not currently provide working multi-hop relay.
+The repository contains a message envelope, local persistence, expiry/deduplication logic, and a next-hop selection policy. A version-2 SQLite migration now persists per-peer relay attempts, the decremented hop count, attempt count, retry deadline, and immediate-hop acceptance state. The router exposes methods to enqueue and recover due relay attempts. These APIs are not yet connected to live TCP peer sessions, and the current wire protocol has no authenticated relay-receipt frame or end-to-end acknowledgement correlation. Therefore, FREElink still does not provide working multi-hop relay.
 
 ## Planned layers
 
@@ -62,7 +62,8 @@ The repository contains a message envelope, local persistence, expiry/deduplicat
 - [ ] Integrate authenticated encryption for every live TCP frame.
 - [ ] Add replay protection, handshake downgrade rejection, and key lifecycle handling.
 - [ ] Integrate `PeerSessionRegistry` with authenticated live TCP sessions and implement multi-peer transport.
-- [ ] Add durable per-peer forwarding attempts and acknowledgement correlation.
+- [x] Add durable per-peer forwarding-attempt storage, retry deadlines, and persisted hop decrements.
+- [ ] Integrate durable relay attempts with authenticated live TCP peer sessions and acknowledgement correlation.
 - [ ] Integrate the router with authenticated live peer sessions.
 - [ ] Complete two-device direct messaging and three-device relay tests.
 - [ ] Validate restart recovery, reconnection, battery use, and Android background restrictions.
