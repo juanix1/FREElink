@@ -10,6 +10,10 @@ The app requests runtime permissions for Bluetooth LE and Wi-Fi Direct, advertis
 
 Bluetooth results are filtered to the FREElink service UUID. Wi-Fi Direct peer discovery may return any nearby Wi-Fi P2P device; it does not prove that the other device has FREElink installed. This milestone does not establish a data channel, exchange messages, or relay traffic. Real-device validation is pending.
 
+## Transport foundation under development
+
+The feature branch now contains a bounded, length-prefixed TCP transport for a Wi-Fi Direct group and a session controller that can request a Wi-Fi Direct connection and start the TCP host/client side. These components are not yet wired into the app screen or exercised between physical phones. They do not authenticate peers or encrypt data in transit. Do not use them for trusted/private communication until the identity handshake and end-to-end encryption are implemented and reviewed.
+
 ## Planned layers
 
 1. **Transport adapters** — Bluetooth Low Energy discovery and connection; Wi-Fi Direct for higher-throughput peer links where supported.
@@ -29,7 +33,8 @@ Bluetooth results are filtered to the FREElink service UUID. Wi-Fi Direct peer d
 - [x] Add Wi-Fi Direct permission declarations and peer discovery.
 - [ ] Verify the combined Bluetooth + Wi-Fi Direct build in Android Studio.
 - [ ] Test discovery between two physical Android phones.
-- [ ] Implement a direct two-device text exchange.
+- [ ] Wire Wi-Fi Direct connection selection and TCP transport into the app UI.
+- [ ] Implement a direct two-device text exchange with recipient identity and acknowledgements.
 - [ ] Add encrypted message envelopes and acknowledgements.
 - [ ] Add multi-hop store-and-forward routing.
 - [ ] Test range, battery use, reconnection, and background restrictions.
