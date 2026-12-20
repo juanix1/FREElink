@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private val chatLines = mutableStateListOf<String>()
     private var messageDraft by mutableStateOf("")
     private var connectionStatus by mutableStateOf("Not connected")
+    private var isMessageChannelConnected by mutableStateOf(false)
     private var localDeviceId: String = ""
     private var messageStore: com.freelink.app.data.MessageStore? = null
     private var wifiSession: com.freelink.app.data.WifiDirectSession? = null
@@ -199,6 +200,7 @@ class MainActivity : ComponentActivity() {
                     devices = nearbyDevices.values.toList(),
                     peers = wifiPeers.values.map { it.deviceAddress to (it.deviceName ?: "Wi-Fi Direct peer") },
                     connectionStatus = connectionStatus,
+                    isMessageChannelConnected = isMessageChannelConnected,
                     chatLines = chatLines,
                     messageDraft = messageDraft,
                     onMessageDraftChange = { messageDraft = it },
@@ -372,10 +374,17 @@ class MainActivity : ComponentActivity() {
             channel,
             object : com.freelink.app.data.WifiDirectSession.Listener {
                 override fun onConnectionState(message: String) {
-                    runOnUiThread { connectionStatus = message; status = message }
+                    runOnUiThread {
+                        isMessageChannelConnected = false
+                        connectionStatus = message
+                        status = message
+                    }
                 }
                 override fun onConnected() {
-                    runOnUiThread { connectionStatus = "Message channel connected" }
+                    runOnUiThread {
+                        isMessageChannelConnected = true
+                        connectionStatus = "Message channel connected"
+                    }
                 }
                 override fun onMessage(envelope: com.freelink.app.data.MessageEnvelope) {
                     runOnUiThread {
@@ -389,7 +398,10 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread { connectionStatus = "Message acknowledged by connected peer" }
                 }
                 override fun onDisconnected(reason: String) {
-                    runOnUiThread { connectionStatus = "Disconnected: $reason" }
+                    runOnUiThread {
+                        isMessageChannelConnected = false
+                        connectionStatus = "Disconnected: $reason"
+                    }
                 }
             }
         )
@@ -402,6 +414,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         try {
+            isMessageChannelConnected = false
             wifiSession?.close()
             wifiSession = createWifiSession()
             wifiSession?.connect(address)
@@ -486,6 +499,7 @@ private fun FreeLinkHome(
     devices: List<String>,
     peers: List<Pair<String, String>>,
     connectionStatus: String,
+    isMessageChannelConnected: Boolean,
     chatLines: List<String>,
     messageDraft: String,
     onMessageDraftChange: (String) -> Unit,
@@ -566,7 +580,7 @@ private fun FreeLinkHome(
                 }
             }
             OutlinedTextField(value = messageDraft, onValueChange = onMessageDraftChange, modifier = Modifier.fillMaxWidth(), label = { Text("Write an offline message") }, maxLines = 3)
-            Button(onClick = onSendMessage, modifier = Modifier.fillMaxWidth(), enabled = messageDraft.isNotBlank() && connectionStatus == "Message channel connected") { Text("Send message") }
+            Button(onClick = onSendMessage, modifier = Modifier.fillMaxWidth(), enabled = messageDraft.isNotBlank() && isMessageChannelConnected) { Text("Send message") }
             Button(onClick = onClearHistory, modifier = Modifier.fillMaxWidth(), enabled = chatLines.isNotEmpty()) { Text("Clear local message history") }
             Text("Experimental direct transport only. Messages are not end-to-end encrypted yet; do not send private information.", color = Color(0xFFFFC46B), fontSize = 11.sp)
             Text(
