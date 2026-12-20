@@ -2,6 +2,7 @@ package com.freelink.app.security
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.os.Build
 import android.util.Base64
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -70,10 +71,12 @@ class DeviceIdentity {
         KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
     )
 
-    private fun agreementKeyPair(): KeyPair = getOrCreateKeyPair(
-        AGREEMENT_ALIAS,
-        KeyProperties.PURPOSE_AGREE_KEY
-    )
+    private fun agreementKeyPair(): KeyPair {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            "Android 12 or newer is required for hardware-backed ECDH in this build"
+        }
+        return getOrCreateKeyPair(AGREEMENT_ALIAS, KeyProperties.PURPOSE_AGREE_KEY)
+    }
 
     private fun getOrCreateKeyPair(alias: String, purposes: Int): KeyPair {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
