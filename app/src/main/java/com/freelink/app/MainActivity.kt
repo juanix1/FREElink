@@ -486,12 +486,26 @@ class MainActivity : ComponentActivity() {
         if (body.isEmpty()) return
         val envelope = com.freelink.app.data.MessageEnvelope.text(localDeviceId, "direct-peer", body)
         try {
-            wifiSession?.send(envelope) ?: throw IllegalStateException("Connect to a Wi-Fi Direct peer first")
-            messageStore?.insert(envelope, com.freelink.app.data.MessageState.SENT_TO_PEER, false)
+            // Persist before queueing the frame: a fast recipient may ACK immediately.
+            // Keep the state QUEUED until a recipient ACK confirms durable inbox storage.
+            val stored = messageStore?.insert(
+                envelope,
+                com.freelink.app.data.MessageState.QUEUED,
+                false
+            ) ?: false
+            if (!stored) throw IllegalStateException("Message could not be saved to the local outbox")
             chatLines.add("Me: $body")
             messageDraft = ""
+            try {
+                wifiSession?.send(envelope)
+                    ?: throw IllegalStateException("No connected Wi-Fi Direct peer")
+                connectionStatus = "Message queued; waiting for recipient acknowledgement"
+            } catch (sendError: Exception) {
+                // Keep the durable outbox entry for a later retry instead of losing the message.
+                connectionStatus = "Saved to outbox. Not sent yet: ${sendError.message ?: "connection unavailable"}"
+            }
         } catch (error: Exception) {
-            connectionStatus = error.message ?: "Message could not be sent"
+            connectionStatus = error.message ?: "Message could not be saved"
         }
     }
 
