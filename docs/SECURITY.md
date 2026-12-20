@@ -13,7 +13,7 @@ Implemented foundations:
 - Message frames are length-bounded and message envelopes validate protocol version, timestamps, hop count, identifiers, and text size.
 
 Not implemented in the live network path:
-- An authenticated peer handshake that binds a peer ID to a verified public key.
+- An authenticated peer handshake that binds a peer ID to a verified public key and invokes the peer trust store.
 - Public-key exchange, trust-on-first-use confirmation, key-change warnings, or out-of-band fingerprint verification.
 - Derivation, rotation, and destruction of session keys as part of each live TCP connection.
 - Encryption and authentication of message and acknowledgement frames.
