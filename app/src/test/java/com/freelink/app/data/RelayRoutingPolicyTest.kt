@@ -34,6 +34,20 @@ class RelayRoutingPolicyTest {
     }
 
     @Test
+    fun excludesEveryDeviceAlreadyInRelayPath() {
+        val message = MessageEnvelope.text("origin", "far-away", "hello")
+            .forwardedBy("relay-one")
+            .forwardedBy("relay-two")
+        val nextHops = RelayRoutingPolicy.selectNextHops(
+            envelope = message,
+            localDeviceId = "relay-three",
+            ingressPeerId = "relay-two",
+            connectedPeerIds = listOf("origin", "relay-one", "relay-two", "relay-three", "fresh-peer")
+        )
+        assertEquals(listOf("fresh-peer"), nextHops)
+    }
+
+    @Test
     fun refusesExpiredOrZeroHopMessages() {
         val message = MessageEnvelope.text("origin", "destination", "hello")
         assertTrue(
