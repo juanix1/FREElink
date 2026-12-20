@@ -413,18 +413,19 @@ class MainActivity : ComponentActivity() {
                     // SQLite and Keystore operations must not run on the main thread.
                     databaseExecutor.execute {
                         try {
-                            messageStore?.insert(
+                            val inserted = messageStore?.insert(
                                 envelope,
                                 com.freelink.app.data.MessageState.DELIVERED,
                                 true
-                            )
+                            ) ?: false
                             // ACK only after the inbox write succeeds. Re-ack duplicates so a
                             // sender can recover if its previous ACK was lost.
                             wifiSession?.acknowledge(envelope.id)
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed) {
-                                    val line = "${envelope.senderId.take(8)}: ${envelope.payload}"
-                                    if (line !in chatLines) chatLines.add(line)
+                            if (inserted) {
+                                runOnUiThread {
+                                    if (!isFinishing && !isDestroyed) {
+                                        chatLines.add("${envelope.senderId.take(8)}: ${envelope.payload}")
+                                    }
                                 }
                             }
                         } catch (error: Exception) {
@@ -530,10 +531,6 @@ class MainActivity : ComponentActivity() {
     private fun sendMessage() {
         val body = messageDraft.trim()
         if (body.isEmpty()) return
-        if (!isMessageChannelConnected) {
-            connectionStatus = "Connect to a peer before sending. Your draft is still here."
-            return
-        }
         val envelope = com.freelink.app.data.MessageEnvelope.text(localDeviceId, "direct-peer", body)
         messageDraft = ""
         chatLines.add("Me: $body")
