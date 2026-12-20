@@ -133,6 +133,9 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     }
 
     @Synchronized
+    fun clearAllMessages(): Int = writableDatabase.delete("messages", null, null)
+
+    @Synchronized
     fun pruneExpired(nowMillis: Long = System.currentTimeMillis()): Int =
         writableDatabase.delete("messages", "expires_at <= ?", arrayOf(nowMillis.toString()))
 
