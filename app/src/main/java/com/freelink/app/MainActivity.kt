@@ -525,6 +525,7 @@ class MainActivity : ComponentActivity() {
         }
         try {
             isMessageChannelConnected = false
+            wifiSessionGeneration++
             wifiSession?.close()
             wifiSession = createWifiSession()
             wifiSession?.connect(address)
