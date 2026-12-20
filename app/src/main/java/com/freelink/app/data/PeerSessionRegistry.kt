@@ -53,9 +53,16 @@ class PeerSessionRegistry {
 
     /** Sends to one authenticated destination; never broadcasts as a routing fallback. */
     fun sendTo(peerId: String, envelope: MessageEnvelope): Boolean {
-        val sender = synchronized(lock) { sessions[peerId]?.sender } ?: return false
-        sender.send(envelope)
-        return true
+        val session = synchronized(lock) { sessions[peerId] } ?: return false
+        return try {
+            session.sender.send(envelope)
+            true
+        } catch (_: Exception) {
+            // A failing sender is no longer a usable route. Remove it only if it is
+            // still the registered generation; a replacement connection must survive.
+            unregister(session.registration)
+            false
+        }
     }
 
     fun connectedPeerIds(): Set<String> = synchronized(lock) {
