@@ -568,7 +568,6 @@ class MainActivity : ComponentActivity() {
         if (body.isEmpty()) return
         val envelope = com.freelink.app.data.MessageEnvelope.text(localDeviceId, "direct-peer", body)
         messageDraft = ""
-        chatLines.add("Me: $body")
         connectionStatus = "Saving message to outbox…"
         executeDatabaseTask {
             try {
@@ -582,6 +581,8 @@ class MainActivity : ComponentActivity() {
                 if (!stored) throw IllegalStateException("Message could not be saved to the local outbox")
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
+                        // Show the message only after it is safely persisted in the outbox.
+                        chatLines.add("Me: $body")
                         try {
                             wifiSession?.send(envelope)
                                 ?: throw IllegalStateException("No connected Wi-Fi Direct peer")
@@ -595,7 +596,6 @@ class MainActivity : ComponentActivity() {
             } catch (error: Exception) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        chatLines.remove("Me: $body")
                         messageDraft = body
                         connectionStatus = error.message ?: "Message could not be saved"
                     }
