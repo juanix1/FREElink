@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -207,6 +208,7 @@ class MainActivity : ComponentActivity() {
                     onConnectPeer = { connectToPeer(it) },
                     onSendMessage = { sendMessage() },
                     onClearHistory = { clearMessageHistory() },
+                    onDisconnectPeer = { disconnectPeer() },
                     onDiscoveryClick = {
                         if (isDiscovering) stopDiscovery() else requestPermissionsAndDiscover()
                     }
@@ -441,6 +443,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun disconnectPeer() {
+        wifiSession?.close()
+        wifiSession = null
+        isMessageChannelConnected = false
+        connectionStatus = "Disconnected"
+    }
+
     private fun clearMessageHistory() {
         try {
             messageStore?.clearAllMessages()
@@ -524,8 +533,10 @@ private fun FreeLinkHome(
     onConnectPeer: (String) -> Unit,
     onSendMessage: () -> Unit,
     onClearHistory: () -> Unit,
+    onDisconnectPeer: () -> Unit,
     onDiscoveryClick: () -> Unit
 ) {
+    var showClearHistoryConfirmation by androidx.compose.runtime.remember { mutableStateOf(false) }
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF071411)) {
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
@@ -562,7 +573,14 @@ private fun FreeLinkHome(
                 }
             }
 
-            Text("CONNECTION: $connectionStatus", color = Color(0xFF64E6C2), fontSize = 12.sp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("CONNECTION: $connectionStatus", color = Color(0xFF64E6C2), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Button(onClick = onDisconnectPeer, enabled = isMessageChannelConnected) { Text("Disconnect") }
+            }
             Button(onClick = onDiscoveryClick, modifier = Modifier.fillMaxWidth()) {
                 Text(if (isDiscovering) "Stop discovery" else "Find nearby devices")
             }
@@ -599,7 +617,23 @@ private fun FreeLinkHome(
             }
             OutlinedTextField(value = messageDraft, onValueChange = onMessageDraftChange, modifier = Modifier.fillMaxWidth(), label = { Text("Write an offline message") }, maxLines = 3)
             Button(onClick = onSendMessage, modifier = Modifier.fillMaxWidth(), enabled = messageDraft.isNotBlank() && isMessageChannelConnected) { Text("Send message") }
-            Button(onClick = onClearHistory, modifier = Modifier.fillMaxWidth(), enabled = chatLines.isNotEmpty()) { Text("Clear local message history") }
+            Button(onClick = { showClearHistoryConfirmation = true }, modifier = Modifier.fillMaxWidth(), enabled = chatLines.isNotEmpty()) { Text("Clear local message history") }
+            if (showClearHistoryConfirmation) {
+                AlertDialog(
+                    onDismissRequest = { showClearHistoryConfirmation = false },
+                    title = { Text("Clear message history?") },
+                    text = { Text("This permanently deletes all messages stored on this phone, including queued messages. This cannot be undone.") },
+                    confirmButton = {
+                        Button(onClick = {
+                            showClearHistoryConfirmation = false
+                            onClearHistory()
+                        }) { Text("Delete history") }
+                    },
+                    dismissButton = {
+                        Button(onClick = { showClearHistoryConfirmation = false }) { Text("Cancel") }
+                    }
+                )
+            }
             Text("Experimental direct transport only. Messages are not end-to-end encrypted yet; do not send private information.", color = Color(0xFFFFC46B), fontSize = 11.sp)
             Text(
                 "STAGE 3 • DIRECT MESSAGING • VERSION 0.4.0",
