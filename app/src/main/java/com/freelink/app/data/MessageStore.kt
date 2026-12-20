@@ -251,8 +251,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
             arrayOf(messageId, peerId)
         ).use { if (it.moveToFirst()) it.getInt(0) else return false }
         val exhausted = attempts >= MAX_RELAY_ATTEMPTS
-        val delay = (RELAY_RETRY_BASE_MILLIS * (1L shl attempts.coerceAtMost(6)))
-            .coerceAtMost(RELAY_RETRY_MAX_MILLIS)
+        val delay = RelayRetrySchedule.retryDelayMillis(attempts)
         val values = ContentValues().apply {
             put("state", if (exhausted) RelayAttemptState.FAILED.name else RelayAttemptState.RETRY.name)
             put("next_attempt_at", nowMillis + delay)
@@ -260,8 +259,14 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
             put("updated_at", nowMillis)
         }
         return db.update(
-            "relay_attempts", values, "message_id = ? AND peer_id = ? AND state != ?",
-            arrayOf(messageId, peerId, RelayAttemptState.ACCEPTED.name)
+            "relay_attempts", values,
+            "message_id = ? AND peer_id = ? AND state IN (?, ?, ?)",
+            arrayOf(
+                messageId, peerId,
+                RelayAttemptState.WAITING_ACK.name,
+                RelayAttemptState.QUEUED.name,
+                RelayAttemptState.RETRY.name
+            )
         ) > 0
     }
 
@@ -350,9 +355,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     companion object {
         private const val DATABASE_NAME = "freelink_messages.db"
         private const val DATABASE_VERSION = 2
-        const val RELAY_ACK_TIMEOUT_MILLIS = 30_000L
-        private const val RELAY_RETRY_BASE_MILLIS = 5_000L
-        private const val RELAY_RETRY_MAX_MILLIS = 5 * 60_000L
-        private const val MAX_RELAY_ATTEMPTS = 8
+        const val RELAY_ACK_TIMEOUT_MILLIS = RelayRetrySchedule.ACK_TIMEOUT_MILLIS
+        private const val MAX_RELAY_ATTEMPTS = RelayRetrySchedule.MAX_ATTEMPTS
     }
 }
