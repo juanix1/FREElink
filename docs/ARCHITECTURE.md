@@ -14,6 +14,10 @@ Bluetooth results are filtered to the FREElink service UUID. Wi-Fi Direct peer d
 
 The feature branch now contains a bounded, length-prefixed TCP transport for a Wi-Fi Direct group and a session controller that can request a Wi-Fi Direct connection and start the TCP host/client side. These components are not yet wired into the app screen or exercised between physical phones. They do not authenticate peers or encrypt data in transit. Do not use them for trusted/private communication until the identity handshake and end-to-end encryption are implemented and reviewed.
 
+## Device identity foundation under development
+
+The feature branch includes Android Keystore P-256 signing and ECDH key-pair primitives. The signing key fingerprint can be shown for out-of-band peer verification; the ECDH helper returns a raw shared secret and must only be used after a reviewed authenticated handshake and HKDF-SHA256 transcript derivation. These primitives are not yet integrated into the TCP protocol, peer trust store, or message encryption. Until that work is complete, direct transport is experimental and must not carry sensitive content.
+
 ## Planned layers
 
 1. **Transport adapters** — Bluetooth Low Energy discovery and connection; Wi-Fi Direct for higher-throughput peer links where supported.
