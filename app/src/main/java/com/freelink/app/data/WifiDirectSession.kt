@@ -92,13 +92,29 @@ class WifiDirectSession(
                     if (!closed.get()) listener.onDisconnected(reason)
                 }
             })
-            transport = next
-            if (info.isGroupOwner) {
-                listener.onConnectionState("Connected to Wi-Fi Direct group. Waiting for a peer socket…")
-                next.host()
-            } else {
-                listener.onConnectionState("Wi-Fi Direct group formed. Opening message channel…")
-                next.connect(address)
+            synchronized(this) {
+                if (closed.get()) {
+                    startedForGroup.set(false)
+                    next.close()
+                    return@requestConnectionInfo
+                }
+                transport = next
+                try {
+                    if (info.isGroupOwner) {
+                        listener.onConnectionState("Connected to Wi-Fi Direct group. Waiting for a peer socket…")
+                        next.host()
+                    } else {
+                        listener.onConnectionState("Wi-Fi Direct group formed. Opening message channel…")
+                        next.connect(address)
+                    }
+                } catch (error: Exception) {
+                    transport = null
+                    startedForGroup.set(false)
+                    next.close()
+                    if (!closed.get()) {
+                        listener.onConnectionState(error.message ?: "Could not start the message transport.")
+                    }
+                }
             }
         }
     }
@@ -113,6 +129,7 @@ class WifiDirectSession(
         transport?.acknowledge(messageId) ?: throw IllegalStateException("No Wi-Fi Direct message channel")
     }
 
+    @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         startedForGroup.set(false)
