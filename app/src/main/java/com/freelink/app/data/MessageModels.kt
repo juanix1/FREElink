@@ -31,14 +31,14 @@ data class MessageEnvelope(
         require(createdAtMillis <= System.currentTimeMillis() + MAX_FUTURE_SKEW_MILLIS) {
             "Message creation time is too far in the future"
         }
-        require(expiresAtMillis - createdAtMillis <= DEFAULT_TTL_MILLIS) {
+        require(expiresAtMillis - createdAtMillis in 1..DEFAULT_TTL_MILLIS) {
             "Message expiry exceeds the maximum message lifetime"
         }
         require(hopLimit in 0..DEFAULT_HOP_LIMIT) { "Invalid hop limit" }
         require(payload.isNotBlank() && payload.length <= MAX_TEXT_LENGTH) {
             "Invalid message payload"
         }
-        require(payload.none { it.isISOControl() && it !in '\\n' && it !in '\\r' && it != '\\t' }) {
+        require(payload.none { it.isISOControl() && it != '\n' && it != '\r' && it != '\t' }) {
             "Message payload contains unsupported control characters"
         }
         require(protocolVersion == CURRENT_PROTOCOL_VERSION) { "Unsupported message protocol" }
