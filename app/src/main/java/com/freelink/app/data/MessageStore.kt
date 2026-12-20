@@ -22,7 +22,9 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRelayAttemptsTable(db)
         if (oldVersion < 3) db.execSQL("ALTER TABLE messages ADD COLUMN route_path TEXT NOT NULL DEFAULT '[]'")
-        if (oldVersion < 4) db.execSQL("ALTER TABLE relay_attempts ADD COLUMN forwarded_route_path TEXT NOT NULL DEFAULT '[]'")
+        if (oldVersion in 2..3) {
+            db.execSQL("ALTER TABLE relay_attempts ADD COLUMN forwarded_route_path TEXT NOT NULL DEFAULT '[]'")
+        }
     }
 
     private fun createMessagesTable(db: SQLiteDatabase) {
