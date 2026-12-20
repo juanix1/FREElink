@@ -40,12 +40,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +66,13 @@ class MainActivity : ComponentActivity() {
     private var status by mutableStateOf("Ready to discover nearby devices")
     private var isDiscovering by mutableStateOf(false)
     private val nearbyDevices = mutableStateMapOf<String, String>()
+    private val wifiPeers = mutableStateMapOf<String, WifiP2pDevice>()
+    private val chatLines = mutableStateListOf<String>()
+    private var messageDraft by mutableStateOf("")
+    private var connectionStatus by mutableStateOf("Not connected")
+    private var localDeviceId: String = ""
+    private var messageStore: com.freelink.app.data.MessageStore? = null
+    private var wifiSession: com.freelink.app.data.WifiDirectSession? = null
 
     private var bluetoothAdapter: BluetoothAdapter? = null
     private var bleScanner: BluetoothLeScanner? = null
@@ -94,6 +103,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> {
+                    wifiSession?.onConnectionChanged()
+                }
+
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> {
                     if (hasRequiredPermissions()) {
                         try {
@@ -101,6 +114,7 @@ class MainActivity : ComponentActivity() {
                                 val found = peers.deviceList
                                 runOnUiThread {
                                     found.forEach { device ->
+                                        wifiPeers[device.deviceAddress] = device
                                         val label = device.deviceName
                                             ?.takeIf { it.isNotBlank() }
                                             ?: "Wi-Fi Direct device"
@@ -158,6 +172,12 @@ class MainActivity : ComponentActivity() {
 
         wifiP2pManager = getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
         wifiP2pChannel = wifiP2pManager?.initialize(this, mainLooper, null)
+        localDeviceId = getSharedPreferences("freelink_identity", MODE_PRIVATE).let { prefs ->
+            prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
+                prefs.edit().putString("device_id", it).apply()
+            }
+        }
+        messageStore = com.freelink.app.data.MessageStore(this)
 
         setContent {
             MaterialTheme(
@@ -171,6 +191,13 @@ class MainActivity : ComponentActivity() {
                     status = status,
                     isDiscovering = isDiscovering,
                     devices = nearbyDevices.values.toList(),
+                    peers = wifiPeers.values.map { it.deviceAddress to (it.deviceName ?: "Wi-Fi Direct peer") },
+                    connectionStatus = connectionStatus,
+                    chatLines = chatLines,
+                    messageDraft = messageDraft,
+                    onMessageDraftChange = { messageDraft = it },
+                    onConnectPeer = { connectToPeer(it) },
+                    onSendMessage = { sendMessage() },
                     onDiscoveryClick = {
                         if (isDiscovering) stopDiscovery() else requestPermissionsAndDiscover()
                     }
@@ -225,6 +252,7 @@ class MainActivity : ComponentActivity() {
 
         stopWirelessOperations()
         nearbyDevices.clear()
+        wifiPeers.clear()
         isDiscovering = true
         status = "Starting Bluetooth and Wi-Fi Direct discovery…"
 
@@ -293,6 +321,7 @@ class MainActivity : ComponentActivity() {
             val filter = IntentFilter().apply {
                 addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
                 addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
+                addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
             }
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(wifiDirectReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -325,6 +354,58 @@ class MainActivity : ComponentActivity() {
             status = "Wi-Fi Direct permission denied. Check Nearby devices permission."
         } catch (exception: Exception) {
             status = "Wi-Fi Direct could not start: ${exception.message ?: "unknown error"}"
+        }
+    }
+
+    @Suppress("MissingPermission")
+    private fun connectToPeer(address: String) {
+        val manager = wifiP2pManager ?: run { connectionStatus = "Wi-Fi Direct unavailable"; return }
+        val channel = wifiP2pChannel ?: run { connectionStatus = "Wi-Fi Direct channel unavailable"; return }
+        if (!hasRequiredPermissions()) {
+            permissionLauncher.launch(requiredPermissions())
+            return
+        }
+        wifiSession?.close()
+        wifiSession = com.freelink.app.data.WifiDirectSession(
+            manager,
+            channel,
+            object : com.freelink.app.data.WifiDirectSession.Listener {
+                override fun onConnectionState(message: String) {
+                    runOnUiThread { connectionStatus = message; status = message }
+                }
+                override fun onConnected() {
+                    runOnUiThread { connectionStatus = "Message channel connected" }
+                }
+                override fun onMessage(envelope: com.freelink.app.data.MessageEnvelope) {
+                    runOnUiThread {
+                        chatLines.add("${envelope.senderId.take(8)}: ${envelope.payload}")
+                        messageStore?.insert(envelope, com.freelink.app.data.MessageState.DELIVERED, true)
+                    }
+                    try { wifiSession?.acknowledge(envelope.id) } catch (_: Exception) {}
+                }
+                override fun onAcknowledgement(messageId: String) {
+                    messageStore?.updateState(messageId, com.freelink.app.data.MessageState.DELIVERED)
+                    runOnUiThread { connectionStatus = "Message acknowledged by connected peer" }
+                }
+                override fun onDisconnected(reason: String) {
+                    runOnUiThread { connectionStatus = "Disconnected: $reason" }
+                }
+            }
+        )
+        wifiSession?.connect(address)
+    }
+
+    private fun sendMessage() {
+        val body = messageDraft.trim()
+        if (body.isEmpty()) return
+        val envelope = com.freelink.app.data.MessageEnvelope.text(localDeviceId, "direct-peer", body)
+        try {
+            wifiSession?.send(envelope) ?: throw IllegalStateException("Connect to a Wi-Fi Direct peer first")
+            messageStore?.insert(envelope, com.freelink.app.data.MessageState.SENT_TO_PEER, false)
+            chatLines.add("Me: $body")
+            messageDraft = ""
+        } catch (error: Exception) {
+            connectionStatus = error.message ?: "Message could not be sent"
         }
     }
 
@@ -367,6 +448,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         stopWirelessOperations()
+        wifiSession?.close()
+        messageStore?.close()
         super.onDestroy()
     }
 }
@@ -376,6 +459,13 @@ private fun FreeLinkHome(
     status: String,
     isDiscovering: Boolean,
     devices: List<String>,
+    peers: List<Pair<String, String>>,
+    connectionStatus: String,
+    chatLines: List<String>,
+    messageDraft: String,
+    onMessageDraftChange: (String) -> Unit,
+    onConnectPeer: (String) -> Unit,
+    onSendMessage: () -> Unit,
     onDiscoveryClick: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF071411)) {
@@ -414,10 +504,24 @@ private fun FreeLinkHome(
                 }
             }
 
+            Text("CONNECTION: $connectionStatus", color = Color(0xFF64E6C2), fontSize = 12.sp)
             Button(onClick = onDiscoveryClick, modifier = Modifier.fillMaxWidth()) {
                 Text(if (isDiscovering) "Stop discovery" else "Find nearby devices")
             }
 
+            if (peers.isNotEmpty()) {
+                Text("CONNECT TO A WI-FI DIRECT PEER", color = Color(0xFF64E6C2), fontWeight = FontWeight.Bold)
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(150.dp)) {
+                    items(peers, key = { it.first }) { peer ->
+                        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF10231D))) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(peer.second, color = Color.White, modifier = Modifier.weight(1f))
+                                Button(onClick = { onConnectPeer(peer.first) }) { Text("Connect") }
+                            }
+                        }
+                    }
+                }
+            }
             if (devices.isNotEmpty()) {
                 Text("NEARBY WIRELESS PEERS", color = Color(0xFF64E6C2), fontWeight = FontWeight.Bold)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -432,9 +536,15 @@ private fun FreeLinkHome(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Text("MESSAGES", color = Color(0xFF64E6C2), fontWeight = FontWeight.Bold)
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(chatLines) { line -> Text(line, color = Color.White, fontSize = 13.sp) }
+            }
+            OutlinedTextField(value = messageDraft, onValueChange = onMessageDraftChange, modifier = Modifier.fillMaxWidth(), label = { Text("Write an offline message") }, maxLines = 3)
+            Button(onClick = onSendMessage, modifier = Modifier.fillMaxWidth()) { Text("Send message") }
+            Text("Experimental direct transport only. Messages are not end-to-end encrypted yet; do not send private information.", color = Color(0xFFFFC46B), fontSize = 11.sp)
             Text(
-                "STAGE 2 • BLUETOOTH + WI-FI DIRECT • VERSION 0.3.0",
+                "STAGE 3 • DIRECT MESSAGING • VERSION 0.4.0",
                 modifier = Modifier.align(Alignment.CenterHorizontally),
                 color = Color(0xFF6F8980),
                 fontSize = 10.sp
