@@ -1,6 +1,7 @@
 package com.freelink.app.data
 
 import org.json.JSONObject
+import org.json.JSONArray
 import java.util.UUID
 
 /**
@@ -15,6 +16,7 @@ data class MessageEnvelope(
     val expiresAtMillis: Long,
     val hopLimit: Int = DEFAULT_HOP_LIMIT,
     val payload: String,
+    val visitedDeviceIds: List<String> = listOf(senderId),
     val protocolVersion: Int = CURRENT_PROTOCOL_VERSION
 ) {
     init {
@@ -35,6 +37,12 @@ data class MessageEnvelope(
             "Message expiry exceeds the maximum message lifetime"
         }
         require(hopLimit in 0..DEFAULT_HOP_LIMIT) { "Invalid hop limit" }
+        require(visitedDeviceIds.size <= DEFAULT_HOP_LIMIT + 1) { "Relay path is too long" }
+        require(visitedDeviceIds.distinct().size == visitedDeviceIds.size) { "Relay path contains a loop" }
+        require(visitedDeviceIds.all { it.isNotBlank() && it.length <= MAX_IDENTITY_LENGTH && !it.any { ch -> ch.isISOControl() } }) {
+            "Relay path contains an invalid device ID"
+        }
+        require(senderId in visitedDeviceIds) { "Relay path must include the original sender" }
         require(payload.isNotBlank() && payload.length <= MAX_TEXT_LENGTH) {
             "Invalid message payload"
         }
@@ -55,6 +63,15 @@ data class MessageEnvelope(
 
     fun forwarded(): MessageEnvelope = copy(hopLimit = (hopLimit - 1).coerceAtLeast(0))
 
+    /** Adds this relay to the bounded path and decrements the hop budget exactly once. */
+    fun forwardedBy(relayDeviceId: String): MessageEnvelope {
+        require(canRelay()) { "Message has no remaining relay hops" }
+        require(relayDeviceId.isNotBlank() && relayDeviceId.length <= MAX_IDENTITY_LENGTH &&
+            !relayDeviceId.any { it.isISOControl() }) { "Invalid relay device ID" }
+        require(relayDeviceId !in visitedDeviceIds) { "Relay loop detected" }
+        return copy(hopLimit = hopLimit - 1, visitedDeviceIds = visitedDeviceIds + relayDeviceId)
+    }
+
     fun toJson(): String = JSONObject()
         .put("v", protocolVersion)
         .put("id", id)
@@ -64,6 +81,7 @@ data class MessageEnvelope(
         .put("expires", expiresAtMillis)
         .put("hops", hopLimit)
         .put("payload", payload)
+        .put("visited", JSONArray().apply { visitedDeviceIds.forEach { put(it) } })
         .toString()
 
     companion object {
@@ -92,6 +110,10 @@ data class MessageEnvelope(
             val expires = value.getLong("expires")
             val hops = value.getInt("hops")
             val body = value.getString("payload")
+            val visitedJson = value.optJSONArray("visited")
+            val visited = if (visitedJson == null) listOf(sender) else {
+                (0 until visitedJson.length()).map { visitedJson.getString(it) }
+            }
             return MessageEnvelope(
                 id = id,
                 senderId = sender,
@@ -100,6 +122,7 @@ data class MessageEnvelope(
                 expiresAtMillis = expires,
                 hopLimit = hops,
                 payload = body,
+                visitedDeviceIds = visited,
                 protocolVersion = value.getInt("v")
             )
         }
