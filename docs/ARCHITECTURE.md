@@ -13,14 +13,14 @@ The current `main` branch contains the experimental Android direct-messaging bas
 - A direct text-chat UI, message history, local outbox persistence, and direct-link acknowledgement handling.
 - SQLite message metadata and Android Keystore-backed AES-GCM encryption of message bodies at rest.
 - Versioned message envelopes, bounded frames, UTF-8 validation, expiry and hop-limit checks.
-- Initial relay-routing policy and store-and-forward model tests.
+- Initial relay-routing policy, store-and-forward model tests, and a thread-safe authenticated-peer session registry foundation.
 - Android Keystore P-256 signing/ECDH primitives, HKDF-SHA256, and an AES-GCM session-cipher helper.
 
 These are development foundations, not a completed secure mesh implementation.
 
 ## Current network and delivery limitations
 
-The TCP transport accepts one connected peer at a time. It has no authenticated application handshake and does not encrypt or authenticate message or acknowledgement frames. The app currently uses a placeholder direct recipient ID rather than an identity verified during a peer handshake.
+The live TCP transport still accepts one connected peer at a time. A thread-safe `PeerSessionRegistry` foundation now supports registering authenticated peer sessions, routing only to an explicitly selected peer, and ignoring stale disconnects; it is not yet wired into TCP or the UI. It has no authenticated application handshake and does not encrypt or authenticate message or acknowledgement frames. The app currently uses a placeholder direct recipient ID rather than an identity verified during a peer handshake.
 
 A successful socket write is not final-recipient delivery. The direct chat path waits for an acknowledgement, but the acknowledgement itself is currently unauthenticated. Do not use this build for sensitive or confidential communication.
 
@@ -61,7 +61,8 @@ The repository contains a message envelope, local persistence, expiry/deduplicat
 - [ ] Implement explicit peer trust and authenticated key exchange.
 - [ ] Integrate authenticated encryption for every live TCP frame.
 - [ ] Add replay protection, handshake downgrade rejection, and key lifecycle handling.
-- [ ] Implement multi-peer transport and durable forwarding attempts.
+- [ ] Integrate `PeerSessionRegistry` with authenticated live TCP sessions and implement multi-peer transport.
+- [ ] Add durable per-peer forwarding attempts and acknowledgement correlation.
 - [ ] Integrate the router with authenticated live peer sessions.
 - [ ] Complete two-device direct messaging and three-device relay tests.
 - [ ] Validate restart recovery, reconnection, battery use, and Android background restrictions.
