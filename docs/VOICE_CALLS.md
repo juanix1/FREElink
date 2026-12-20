@@ -8,6 +8,7 @@ Status: **audio and protocol foundations only; no network call is implemented**
 - A low-latency Android PCM engine captures and plays 16 kHz mono, 16-bit audio in 20 ms frames (640 bytes per frame).
 - Playback buffering is bounded to ten frames; old queued audio is dropped under congestion rather than allowing latency to grow without limit.
 - A versioned media-frame codec validates call IDs, sequence numbers, exact PCM frame size, malformed lengths, and trailing bytes.
+- A versioned call-control frame codec defines invite, accept, reject, cancel, hang-up, and busy signals with strict call-ID validation.
 - A sequence guard rejects duplicate and out-of-order frames for an ordered stream.
 - The manifest declares microphone permission. The calling UI must request RECORD_AUDIO at runtime only after the user initiates a call.
 
@@ -15,7 +16,7 @@ The media-frame codec is **not encryption or authentication**. Its output must n
 
 ## Not implemented
 
-- Call invitation/accept/reject signaling over an authenticated peer session.
+- Wiring call-control frames to a live authenticated peer session and enforcing state-machine transitions on received signals.
 - A live encrypted media channel that uses the media-frame codec, per-direction keys, and replay protection.
 - Congestion control, jitter buffering, packet-loss concealment, and adaptive bitrate.
 - A microphone permission flow, call screen, mute/speaker controls, call timer, and foreground call service.
