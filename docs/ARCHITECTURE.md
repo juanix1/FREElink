@@ -4,15 +4,15 @@
 
 Explore phone-to-phone communication when normal internet access is unavailable. The first supported platform is Android.
 
-## Current implementation: nearby wireless discovery
+## Current implementation: discovery and experimental direct chat
 
-The app requests runtime permissions for Bluetooth LE and Wi-Fi Direct, advertises and scans for a shared FREElink Bluetooth service UUID, and starts Android Wi-Fi Direct peer discovery. The UI lists discovered peers while the app is open in the foreground.
+The app requests runtime permissions for Bluetooth LE and Wi-Fi Direct, advertises and scans for the shared FREElink Bluetooth service UUID, and starts Android Wi-Fi Direct peer discovery. The foreground UI lists discovered peers and allows a selected Wi-Fi Direct peer to be connected for an experimental direct text chat.
 
-Bluetooth results are filtered to the FREElink service UUID. Wi-Fi Direct peer discovery may return any nearby Wi-Fi P2P device; it does not prove that the other device has FREElink installed. This milestone does not establish a data channel, exchange messages, or relay traffic. Real-device validation is pending.
+Bluetooth discovery and Wi-Fi Direct discovery are separate mechanisms. Wi-Fi Direct peer discovery may return devices that do not have FREElink installed; discovery alone does not establish app identity. The direct TCP chat path is not yet authenticated or encrypted in transit. Real-device two-phone validation remains pending. Do not use it for confidential or sensitive content.
 
 ## Transport foundation under development
 
-The feature branch now contains a bounded, length-prefixed TCP transport for a Wi-Fi Direct group and a session controller that can request a Wi-Fi Direct connection and start the TCP host/client side. These components are not yet wired into the app screen or exercised between physical phones. They do not authenticate peers or encrypt data in transit. Do not use them for trusted/private communication until the identity handshake and end-to-end encryption are implemented and reviewed.
+The feature branch contains a bounded, length-prefixed TCP transport for a Wi-Fi Direct group and a session controller that starts the TCP host/client side when a Wi-Fi Direct group forms. The current transport is a direct peer link and supports a limited client model; it is not a general mesh transport. Delivery acknowledgements are for the direct experimental path only. Connection reliability, background operation, and manufacturer-specific behavior require physical-device validation.
 
 ## Device identity foundation under development
 
@@ -20,13 +20,13 @@ The feature branch includes Android Keystore P-256 signing and ECDH key-pair pri
 
 ## Planned layers
 
-1. **Transport adapters** — Bluetooth Low Energy discovery and connection; Wi-Fi Direct for higher-throughput peer links where supported.
-2. **Peer identity** — stable app-level public-key identity, independent of device names.
-3. **Message envelope** — message ID, sender, recipient, creation time, expiry, hop limit, payload, and signature.
-4. **Secure session** — authenticated key agreement and end-to-end encrypted message payloads.
-5. **Store-and-forward router** — deduplicate message IDs, retain eligible messages, decrement hop limits, and forward to peers.
-6. **Local persistence** — Room database for conversations, messages, peers, and delivery state.
-7. **User interface** — nearby peers, conversations, connection status, and relay status.
+1. **Transport adapters** — Bluetooth LE is currently used for discovery; Wi-Fi Direct provides the experimental higher-throughput direct peer link.
+2. **Peer identity** — Android Keystore P-256 signing and ECDH key primitives exist, but public keys are not exchanged, pinned, or verified by the live transport.
+3. **Message envelope** — versioned message ID, sender, recipient, timestamps, expiry, hop limit, and text payload are implemented. Envelopes are not currently signed.
+4. **Secure session** — HKDF-SHA256 and AES-256-GCM primitives are implemented and unit-tested, but no authenticated handshake or live end-to-end encryption is integrated.
+5. **Store-and-forward router** — encrypted local message storage and a conservative next-hop selection policy exist. Durable ingress/egress tracking, persisted hop updates, retry/ack correlation, and live multi-hop forwarding are not implemented.
+6. **Local persistence** — SQLite stores message metadata and encrypts message bodies at rest with Android Keystore-backed AES-GCM. Conversation and peer management remain limited.
+7. **User interface** — nearby peers, experimental direct chat, message history, and basic delivery state are present; relay status is not yet a working feature.
 
 ## Development sequence
 
@@ -37,10 +37,12 @@ The feature branch includes Android Keystore P-256 signing and ECDH key-pair pri
 - [x] Add Wi-Fi Direct permission declarations and peer discovery.
 - [ ] Verify the combined Bluetooth + Wi-Fi Direct build in Android Studio.
 - [ ] Test discovery between two physical Android phones.
-- [ ] Wire Wi-Fi Direct connection selection and TCP transport into the app UI.
-- [ ] Implement a direct two-device text exchange with recipient identity and acknowledgements.
-- [ ] Add encrypted message envelopes and acknowledgements.
-- [ ] Add multi-hop store-and-forward routing.
+- [x] Wire Wi-Fi Direct connection selection and TCP transport into the experimental app UI.
+- [x] Implement an experimental direct two-device text exchange and direct-link acknowledgements.
+- [x] Add encrypted local message storage and cryptographic building blocks with unit tests.
+- [ ] Implement and review authenticated peer identity exchange and end-to-end encryption in the live transport.
+- [ ] Implement durable, retry-safe multi-hop store-and-forward forwarding and integrate it with live transports.
+- [ ] Test two-device messaging and three-device relay on physical phones.
 - [ ] Test range, battery use, reconnection, and background restrictions.
 
 ## Design constraints
