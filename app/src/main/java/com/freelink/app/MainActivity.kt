@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
                     onMessageDraftChange = { messageDraft = it },
                     onConnectPeer = { connectToPeer(it) },
                     onSendMessage = { sendMessage() },
+                    onClearHistory = { clearMessageHistory() },
                     onDiscoveryClick = {
                         if (isDiscovering) stopDiscovery() else requestPermissionsAndDiscover()
                     }
@@ -409,6 +410,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun clearMessageHistory() {
+        try {
+            messageStore?.clearAllMessages()
+            chatLines.clear()
+            connectionStatus = "Local message history cleared"
+        } catch (error: Exception) {
+            connectionStatus = error.message ?: "Could not clear message history"
+        }
+    }
+
     private fun sendMessage() {
         val body = messageDraft.trim()
         if (body.isEmpty()) return
@@ -480,6 +491,7 @@ private fun FreeLinkHome(
     onMessageDraftChange: (String) -> Unit,
     onConnectPeer: (String) -> Unit,
     onSendMessage: () -> Unit,
+    onClearHistory: () -> Unit,
     onDiscoveryClick: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF071411)) {
@@ -554,7 +566,8 @@ private fun FreeLinkHome(
                 }
             }
             OutlinedTextField(value = messageDraft, onValueChange = onMessageDraftChange, modifier = Modifier.fillMaxWidth(), label = { Text("Write an offline message") }, maxLines = 3)
-            Button(onClick = onSendMessage, modifier = Modifier.fillMaxWidth()) { Text("Send message") }
+            Button(onClick = onSendMessage, modifier = Modifier.fillMaxWidth(), enabled = messageDraft.isNotBlank() && connectionStatus == "Message channel connected") { Text("Send message") }
+            Button(onClick = onClearHistory, modifier = Modifier.fillMaxWidth(), enabled = chatLines.isNotEmpty()) { Text("Clear local message history") }
             Text("Experimental direct transport only. Messages are not end-to-end encrypted yet; do not send private information.", color = Color(0xFFFFC46B), fontSize = 11.sp)
             Text(
                 "STAGE 3 • DIRECT MESSAGING • VERSION 0.4.0",
