@@ -11,6 +11,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Low-latency PCM capture/playback primitive for a future authenticated call transport.
@@ -30,6 +31,7 @@ class VoiceAudioEngine(
 
     private val closed = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
+    private val generation = AtomicLong(0)
     private val playbackQueue = ArrayBlockingQueue<ByteArray>(MAX_QUEUED_PLAYBACK_FRAMES)
     private val captureExecutor = Executors.newSingleThreadExecutor()
     private val playbackExecutor = Executors.newSingleThreadExecutor()
@@ -40,6 +42,7 @@ class VoiceAudioEngine(
     fun start() {
         check(!closed.get()) { "Audio engine is closed" }
         if (!running.compareAndSet(false, true)) return
+        val sessionGeneration = generation.incrementAndGet()
         try {
             val minInput = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE,
@@ -94,10 +97,11 @@ class VoiceAudioEngine(
             player = output
             output.play()
             input.startRecording()
-            playbackExecutor.execute { playbackLoop(output) }
-            captureExecutor.execute { captureLoop(input) }
+            playbackExecutor.execute { playbackLoop(output, sessionGeneration) }
+            captureExecutor.execute { captureLoop(input, sessionGeneration) }
         } catch (error: Exception) {
             running.set(false)
+            generation.incrementAndGet()
             releaseAudio()
             listener.onAudioError(error.message ?: "Could not start voice audio")
         }
@@ -112,34 +116,34 @@ class VoiceAudioEngine(
         return playbackQueue.offer(copy)
     }
 
-    private fun captureLoop(input: AudioRecord) {
+    private fun captureLoop(input: AudioRecord, sessionGeneration: Long) {
         val frame = ByteArray(FRAME_BYTES)
         try {
-            while (running.get() && !closed.get()) {
+            while (isCurrent(sessionGeneration)) {
                 var offset = 0
-                while (offset < frame.size && running.get() && !closed.get()) {
+                while (offset < frame.size && isCurrent(sessionGeneration)) {
                     val count = input.read(frame, offset, frame.size - offset, AudioRecord.READ_BLOCKING)
                     if (count < 0) throw IllegalStateException("Microphone read failed ($count)")
                     if (count > 0) offset += count
                 }
-                if (offset == frame.size && running.get() && !closed.get()) {
+                if (offset == frame.size && isCurrent(sessionGeneration)) {
                     listener.onCapturedFrame(frame.copyOf())
                 }
             }
         } catch (error: Exception) {
-            if (running.get() && !closed.get()) {
+            if (isCurrent(sessionGeneration)) {
                 listener.onAudioError(error.message ?: "Microphone capture stopped")
                 stop()
             }
         }
     }
 
-    private fun playbackLoop(output: AudioTrack) {
+    private fun playbackLoop(output: AudioTrack, sessionGeneration: Long) {
         try {
-            while (running.get() && !closed.get()) {
+            while (isCurrent(sessionGeneration)) {
                 val frame = playbackQueue.poll(100, TimeUnit.MILLISECONDS) ?: continue
                 var offset = 0
-                while (offset < frame.size && running.get() && !closed.get()) {
+                while (offset < frame.size && isCurrent(sessionGeneration)) {
                     val written = output.write(frame, offset, frame.size - offset, AudioTrack.WRITE_BLOCKING)
                     if (written < 0) throw IllegalStateException("Speaker write failed ($written)")
                     if (written > 0) offset += written
@@ -148,16 +152,20 @@ class VoiceAudioEngine(
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } catch (error: Exception) {
-            if (running.get() && !closed.get()) {
+            if (isCurrent(sessionGeneration)) {
                 listener.onAudioError(error.message ?: "Speaker playback stopped")
                 stop()
             }
         }
     }
 
+    private fun isCurrent(sessionGeneration: Long): Boolean =
+        running.get() && !closed.get() && generation.get() == sessionGeneration
+
     @Synchronized
     fun stop() {
         if (!running.compareAndSet(true, false)) return
+        generation.incrementAndGet()
         playbackQueue.clear()
         try { recorder?.stop() } catch (_: Exception) {}
         try { player?.pause() } catch (_: Exception) {}
