@@ -30,8 +30,10 @@ class StoreAndForwardRouter(
                 ingressPeerId = ingressPeerId,
                 connectedPeerIds = connectedPeerIds,
                 nowMillis = nowMillis
-            ).map { peerId ->
-                ForwardingCandidate(peerId, stored.envelope.forwarded())
+            ).mapNotNull { peerId ->
+                runCatching {
+                    ForwardingCandidate(peerId, stored.envelope.forwardedBy(localDeviceId))
+                }.getOrNull()
             }
         }
 
@@ -48,6 +50,7 @@ class StoreAndForwardRouter(
             messageId = candidate.envelope.id,
             peerId = candidate.peerId,
             forwardedHopLimit = candidate.envelope.hopLimit,
+            forwardedVisitedDeviceIds = candidate.envelope.visitedDeviceIds,
             nowMillis = nowMillis
         )
     }
