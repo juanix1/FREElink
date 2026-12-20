@@ -25,6 +25,7 @@ class WifiDirectSession(
 
     private val closed = AtomicBoolean(false)
     private val startedForGroup = AtomicBoolean(false)
+    @Volatile private var transportGeneration = 0L
     @Volatile private var transport: TcpMessageTransport? = null
 
     @SuppressLint("MissingPermission")
@@ -57,8 +58,11 @@ class WifiDirectSession(
             if (closed.get()) return@requestConnectionInfo
             if (!info.groupFormed) {
                 if (startedForGroup.compareAndSet(true, false)) {
-                    transport?.close()
-                    transport = null
+                    synchronized(this) {
+                        transportGeneration++
+                        transport?.close()
+                        transport = null
+                    }
                     listener.onConnectionState("Wi-Fi Direct connection lost.")
                 }
                 return@requestConnectionInfo
@@ -75,25 +79,32 @@ class WifiDirectSession(
                 return@requestConnectionInfo
             }
 
+            val generation = synchronized(this) {
+                if (closed.get()) {
+                    startedForGroup.set(false)
+                    return@requestConnectionInfo
+                }
+                ++transportGeneration
+            }
             val next = TcpMessageTransport(object : TcpMessageTransport.Listener {
                 override fun onConnected() {
-                    if (!closed.get()) listener.onConnected()
+                    if (isCurrentTransport(generation)) listener.onConnected()
                 }
 
                 override fun onMessage(envelope: MessageEnvelope) {
-                    if (!closed.get()) listener.onMessage(envelope)
+                    if (isCurrentTransport(generation)) listener.onMessage(envelope)
                 }
 
                 override fun onAcknowledgement(messageId: String) {
-                    if (!closed.get()) listener.onAcknowledgement(messageId)
+                    if (isCurrentTransport(generation)) listener.onAcknowledgement(messageId)
                 }
 
                 override fun onDisconnected(reason: String) {
-                    if (!closed.get()) listener.onDisconnected(reason)
+                    if (isCurrentTransport(generation)) listener.onDisconnected(reason)
                 }
             })
             synchronized(this) {
-                if (closed.get()) {
+                if (closed.get() || generation != transportGeneration) {
                     startedForGroup.set(false)
                     next.close()
                     return@requestConnectionInfo
@@ -119,6 +130,9 @@ class WifiDirectSession(
         }
     }
 
+    private fun isCurrentTransport(generation: Long): Boolean =
+        !closed.get() && transportGeneration == generation
+
     fun send(envelope: MessageEnvelope) {
         check(!closed.get()) { "Wi-Fi Direct session is closed" }
         transport?.send(envelope) ?: throw IllegalStateException("No Wi-Fi Direct message channel")
@@ -133,6 +147,7 @@ class WifiDirectSession(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         startedForGroup.set(false)
+        transportGeneration++
         transport?.close()
         transport = null
     }
