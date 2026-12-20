@@ -454,7 +454,7 @@ class MainActivity : ComponentActivity() {
                             ) ?: false
                             // ACK only after the inbox write succeeds. Re-ack duplicates so a
                             // sender can recover if its previous ACK was lost.
-                            wifiSession?.acknowledge(envelope.id)
+                            if (!activityDestroyed) wifiSession?.acknowledge(envelope.id)
                             if (inserted) {
                                 runOnUiThread {
                                     if (!isFinishing && !isDestroyed) {
@@ -641,14 +641,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Serializes database work and safely ignores late transport callbacks after Activity teardown.
-     * The single-thread executor preserves ordering for writes, ACKs, and database closure.
+     * Serializes database work and rejects callbacks submitted after Activity teardown.
+     * Tasks accepted before teardown are allowed to drain before the database is closed.
      */
     private fun executeDatabaseTask(task: () -> Unit) {
         if (activityDestroyed) return
         try {
             databaseExecutor.execute {
-                if (!activityDestroyed) task()
+                // Do not re-check activityDestroyed here: accepted writes must drain.
+                task()
             }
         } catch (_: RejectedExecutionException) {
             // A late Bluetooth/Wi-Fi callback may race with Activity destruction.
