@@ -1,37 +1,46 @@
 # FREElink
 
-FREElink is an Android-first research and development project exploring nearby-device communication without relying on mobile data or continuous internet access.
+FREElink is an Android-first research project exploring nearby-device communication without mobile data or continuous internet access.
 
-## Current milestone
+## Current development build
 
-**Milestone 2 — Nearby wireless discovery prototype**
+**Version 0.4.0 — experimental Wi-Fi Direct direct messaging**
 
-The app now has first-pass Bluetooth Low Energy advertise/scan and Android Wi-Fi Direct peer discovery code. It requests the corresponding runtime permissions and displays peers reported by either discovery mechanism.
+The feature branch now contains:
+- Bluetooth LE advertise/scan and Wi-Fi Direct peer discovery.
+- A Wi-Fi Direct connection controller and bounded length-prefixed TCP transport.
+- An experimental direct text chat screen with local message history.
+- SQLite message storage with Android Keystore AES-GCM encryption at rest.
+- Initial store-and-forward routing models and message-envelope tests.
+- Android Keystore signing-key and ECDH key-agreement primitives.
 
-This is discovery only. It does not yet establish a data connection, exchange messages, or relay traffic. Wi-Fi Direct discovery can report nearby Wi-Fi P2P peers that do not have FREElink installed; the app-level handshake is a later milestone.
+The direct messaging path is still experimental. It does not yet authenticate remote peers, encrypt messages end-to-end, or implement complete multi-hop forwarding. Do not send sensitive or private information through this build. A successful socket write is not proof of final delivery; the app displays an acknowledgement state only when the connected peer responds.
 
-## Testing discovery
+## Development-only direct messaging test
 
-- Install the same build on two compatible Android phones.
-- Turn on Bluetooth and Wi-Fi on both phones. Internet access and mobile data are not required for local discovery.
-- Open FREElink on both phones and grant the requested Bluetooth and Nearby devices/location permissions.
-- Keep both apps open in the foreground and tap **Find nearby devices** on each phone.
-- Bluetooth LE results are filtered by the FREElink service identifier. Wi-Fi Direct results are nearby Wi-Fi P2P peers and are not yet verified as FREElink users.
+- Install the same feature-branch build on two compatible Android phones.
+- Turn on Wi-Fi and Bluetooth on both phones. Mobile data and internet access are not required for Wi-Fi Direct.
+- Open FREElink on both phones, grant the requested nearby-device permissions, and keep both apps in the foreground.
+- Tap **Find nearby devices** on both phones.
+- On either phone, select the other device under **Connect to a Wi-Fi Direct peer**.
+- Wait for the connection status to show that the message channel is connected.
+- Send a short non-sensitive test message in each direction.
 
-Some phones limit BLE advertising/scanning or Wi-Fi Direct discovery because of hardware, OS version, vendor software, or power settings. The first test should be performed with both screens awake and the apps open.
+Wi-Fi Direct results may include devices that do not have FREElink installed. BLE discovery is not yet used to authenticate or establish the data channel. Discovery and connection behaviour varies by phone manufacturer and Android version.
 
 ## Development milestones
 
 1. Android application foundation.
 2. Nearby-device discovery using Bluetooth LE and Wi-Fi Direct.
-3. Direct offline text messaging.
-4. Store-and-forward relay across multiple devices.
-5. End-to-end encryption, delivery acknowledgements, and resilience.
-6. Investigate voice communication and cross-platform support.
+3. Experimental direct offline text messaging.
+4. Authenticated peer identity and end-to-end encryption.
+5. Reliable store-and-forward relay across multiple devices.
+6. Delivery/retry semantics, background behaviour, and battery resilience.
+7. Investigate voice communication and cross-platform support.
 
 ## Important technical reality
 
-FREElink cannot make every phone communicate over unlimited distance without infrastructure. A message can travel only through compatible devices that are nearby and participating in the network. Bluetooth and Wi-Fi Direct have device, operating-system, range, and background-execution limitations. Internet-free operation and multi-hop relay will be tested incrementally on real devices.
+FREElink cannot provide unlimited range without infrastructure. Messages can travel only through compatible participating devices within wireless range. Bluetooth and Wi-Fi Direct have hardware, operating-system, range, and background-execution limitations. Multi-hop relay requires at least three physical Android devices for meaningful testing.
 
 Android does not permit ordinary apps to silently enable Wi-Fi or Bluetooth on modern Android versions. Users may need to enable those radios in system settings.
 
@@ -47,6 +56,6 @@ Open this repository in Android Studio, sync Gradle, then run the **app** config
 - `app/` — Android application
 - `docs/` — architecture and development notes
 
-## Status
+## Release status
 
-Bluetooth LE and Wi-Fi Direct discovery prototype. Real-device validation is pending. Direct messaging and mesh relay are not implemented yet.
+**Not production-ready.** The feature branch requires a successful CI build, security protocol integration/review, and physical-device testing before release. The existing `main` branch remains the earlier discovery prototype.
