@@ -64,6 +64,8 @@ class VoiceAudioEngine(
                 input.release()
                 "Microphone could not be initialized"
             }
+            // Publish immediately so every later initialization failure releases the microphone.
+            recorder = input
 
             val output = AudioTrack.Builder()
                 .setAudioAttributes(
