@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -482,7 +484,7 @@ private fun FreeLinkHome(
 ) {
     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF071411)) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
@@ -523,8 +525,8 @@ private fun FreeLinkHome(
 
             if (peers.isNotEmpty()) {
                 Text("CONNECT TO A WI-FI DIRECT PEER", color = Color(0xFF64E6C2), fontWeight = FontWeight.Bold)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(150.dp)) {
-                    items(peers, key = { it.first }) { peer ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    peers.take(5).forEach { peer ->
                         Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF10231D))) {
                             Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text(peer.second, color = Color.White, modifier = Modifier.weight(1f))
@@ -536,21 +538,20 @@ private fun FreeLinkHome(
             }
             if (devices.isNotEmpty()) {
                 Text("NEARBY WIRELESS PEERS", color = Color(0xFF64E6C2), fontWeight = FontWeight.Bold)
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(110.dp)) {
-                    items(devices) { name ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF10231D))
-                        ) {
-                            Text(name, modifier = Modifier.padding(16.dp), color = Color.White)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    devices.take(6).forEach { name ->
+                        Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF10231D))) {
+                            Text(name, modifier = Modifier.padding(12.dp), color = Color.White)
                         }
                     }
                 }
             }
 
             Text("MESSAGES", color = Color(0xFF64E6C2), fontWeight = FontWeight.Bold)
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(chatLines) { line -> Text(line, color = Color.White, fontSize = 13.sp) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                chatLines.takeLast(20).forEach { line ->
+                    Text(line, color = Color.White, fontSize = 13.sp)
+                }
             }
             OutlinedTextField(value = messageDraft, onValueChange = onMessageDraftChange, modifier = Modifier.fillMaxWidth(), label = { Text("Write an offline message") }, maxLines = 3)
             Button(onClick = onSendMessage, modifier = Modifier.fillMaxWidth()) { Text("Send message") }
