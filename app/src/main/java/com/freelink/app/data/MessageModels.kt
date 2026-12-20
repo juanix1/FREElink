@@ -16,15 +16,15 @@ data class MessageEnvelope(
     val hopLimit: Int = DEFAULT_HOP_LIMIT,
     val payload: String,
     val protocolVersion: Int = CURRENT_PROTOCOL_VERSION
- ) {
+) {
     init {
-        require(id.isNotBlank() && id.length <= MAX_ID_LENGTH && !id.any(Char::isISOControl)) {
+        require(id.isNotBlank() && id.length <= MAX_ID_LENGTH && !id.any { it.isISOControl() }) {
             "Invalid message ID"
         }
         require(senderId.isNotBlank() && senderId.length <= MAX_IDENTITY_LENGTH &&
-            !senderId.any(Char::isISOControl)) { "Invalid sender ID" }
+            !senderId.any { it.isISOControl() }) { "Invalid sender ID" }
         require(recipientId.isNotBlank() && recipientId.length <= MAX_IDENTITY_LENGTH &&
-            !recipientId.any(Char::isISOControl)) { "Invalid recipient ID" }
+            !recipientId.any { it.isISOControl() }) { "Invalid recipient ID" }
         require(createdAtMillis > 0 && expiresAtMillis > createdAtMillis) {
             "Invalid message timestamps"
         }
