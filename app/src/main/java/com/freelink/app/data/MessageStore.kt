@@ -7,13 +7,22 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.freelink.app.security.LocalVault
 
 /**
- * Small local SQLite outbox/inbox. Message bodies are encrypted before being written.
- * The database stores routing metadata separately so expired/duplicate messages can be managed.
+ * Small local SQLite inbox/outbox. Message bodies are encrypted before being written.
+ * Routing metadata and per-peer relay attempts remain queryable for restart recovery.
  */
 class MessageStore(context: Context, private val vault: LocalVault = LocalVault()) :
     SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
+        createMessagesTable(db)
+        createRelayAttemptsTable(db)
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createRelayAttemptsTable(db)
+    }
+
+    private fun createMessagesTable(db: SQLiteDatabase) {
         db.execSQL(
             """
             CREATE TABLE messages (
@@ -33,8 +42,23 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         db.execSQL("CREATE INDEX messages_expiry ON messages(expires_at)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Future schema migrations must be explicit; never silently discard user messages.
+    private fun createRelayAttemptsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS relay_attempts (
+                message_id TEXT NOT NULL,
+                peer_id TEXT NOT NULL,
+                forwarded_hop_limit INTEGER NOT NULL,
+                state TEXT NOT NULL,
+                attempt_count INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at INTEGER NOT NULL,
+                last_error TEXT,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(message_id, peer_id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS relay_attempts_due ON relay_attempts(state, next_attempt_at)")
     }
 
     @Synchronized
@@ -78,83 +102,195 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     }
 
     @Synchronized
-    fun queuedForRelay(nowMillis: Long = System.currentTimeMillis(), limit: Int = 100): List<StoredMessage> {
-        val results = mutableListOf<StoredMessage>()
-        readableDatabase.query(
-            "messages",
-            null,
-            "expires_at > ? AND hop_limit > 0 AND received = 1 AND state = ?",
-            arrayOf(nowMillis.toString(), MessageState.QUEUED.name),
-            null,
-            null,
-            "created_at ASC",
-            limit.coerceIn(1, 500).toString()
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                val envelope = MessageEnvelope(
-                    id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
-                    senderId = cursor.getString(cursor.getColumnIndexOrThrow("sender_id")),
-                    recipientId = cursor.getString(cursor.getColumnIndexOrThrow("recipient_id")),
-                    createdAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
-                    expiresAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("expires_at")),
-                    hopLimit = cursor.getInt(cursor.getColumnIndexOrThrow("hop_limit")),
-                    payload = vault.decrypt(cursor.getString(cursor.getColumnIndexOrThrow("encrypted_payload")))
-                )
-                results += StoredMessage(
-                    envelope,
-                    MessageState.valueOf(cursor.getString(cursor.getColumnIndexOrThrow("state"))),
-                    cursor.getInt(cursor.getColumnIndexOrThrow("received")) == 1
-                )
-            }
-        }
-        return results
-    }
-
+    fun queuedForRelay(nowMillis: Long = System.currentTimeMillis(), limit: Int = 100): List<StoredMessage> =
+        queryMessages(
+            selection = "expires_at > ? AND hop_limit > 0 AND received = 1 AND state = ?",
+            args = arrayOf(nowMillis.toString(), MessageState.QUEUED.name),
+            orderBy = "created_at ASC",
+            limit = limit
+        )
 
     /**
-     * Returns this device's unexpired outgoing messages that still await a recipient ACK.
-     * Re-sending after reconnect is safe only because receivers deduplicate message IDs.
+     * Persist a selected next hop and its decremented hop count. Existing rows are retained
+     * across restarts and duplicate scheduling is idempotent for the (message, peer) pair.
      */
     @Synchronized
-    fun pendingOutgoing(nowMillis: Long = System.currentTimeMillis(), limit: Int = 100): List<StoredMessage> {
-        val results = mutableListOf<StoredMessage>()
-        readableDatabase.query(
-            "messages",
-            null,
-            "expires_at > ? AND received = 0 AND state = ?",
-            arrayOf(nowMillis.toString(), MessageState.QUEUED.name),
-            null,
-            null,
-            "created_at ASC",
-            limit.coerceIn(1, 500).toString()
+    fun queueRelayAttempt(
+        messageId: String,
+        peerId: String,
+        forwardedHopLimit: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        require(peerId.isNotBlank() && peerId.length <= MessageEnvelope.MAX_IDENTITY_LENGTH &&
+            !peerId.any { it.isISOControl() }) { "Invalid relay peer ID" }
+        require(forwardedHopLimit in 0 until MessageEnvelope.DEFAULT_HOP_LIMIT) {
+            "Invalid forwarded hop limit"
+        }
+        val db = writableDatabase
+        val eligible = db.rawQuery(
+            "SELECT 1 FROM messages WHERE id = ? AND received = 1 AND hop_limit > 0 AND expires_at > ?",
+            arrayOf(messageId, nowMillis.toString())
+        ).use { it.moveToFirst() }
+        if (!eligible) return false
+        val values = ContentValues().apply {
+            put("message_id", messageId)
+            put("peer_id", peerId)
+            put("forwarded_hop_limit", forwardedHopLimit)
+            put("state", RelayAttemptState.QUEUED.name)
+            put("attempt_count", 0)
+            put("next_attempt_at", nowMillis)
+            putNull("last_error")
+            put("updated_at", nowMillis)
+        }
+        return db.insertWithOnConflict(
+            "relay_attempts", null, values, SQLiteDatabase.CONFLICT_IGNORE
+        ) != -1L
+    }
+
+    /** Returns due relay work with the hop count that must be placed on the forwarded envelope. */
+    @Synchronized
+    fun pendingRelayAttempts(
+        nowMillis: Long = System.currentTimeMillis(),
+        limit: Int = 100
+    ): List<PersistedRelayAttempt> {
+        val results = mutableListOf<PersistedRelayAttempt>()
+        readableDatabase.rawQuery(
+            """
+            SELECT m.id, m.sender_id, m.recipient_id, m.created_at, m.expires_at,
+                   m.encrypted_payload, r.peer_id, r.forwarded_hop_limit,
+                   r.attempt_count, r.state, r.next_attempt_at
+            FROM relay_attempts r
+            INNER JOIN messages m ON m.id = r.message_id
+            WHERE m.expires_at > ? AND r.next_attempt_at <= ?
+              AND r.state IN (?, ?)
+            ORDER BY r.next_attempt_at ASC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(
+                nowMillis.toString(),
+                nowMillis.toString(),
+                RelayAttemptState.QUEUED.name,
+                RelayAttemptState.RETRY.name,
+                limit.coerceIn(1, 500).toString()
+            )
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val envelope = MessageEnvelope(
-                    id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
-                    senderId = cursor.getString(cursor.getColumnIndexOrThrow("sender_id")),
-                    recipientId = cursor.getString(cursor.getColumnIndexOrThrow("recipient_id")),
-                    createdAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
-                    expiresAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("expires_at")),
-                    hopLimit = cursor.getInt(cursor.getColumnIndexOrThrow("hop_limit")),
-                    payload = vault.decrypt(cursor.getString(cursor.getColumnIndexOrThrow("encrypted_payload")))
+                    id = cursor.getString(0),
+                    senderId = cursor.getString(1),
+                    recipientId = cursor.getString(2),
+                    createdAtMillis = cursor.getLong(3),
+                    expiresAtMillis = cursor.getLong(4),
+                    hopLimit = cursor.getInt(7),
+                    payload = vault.decrypt(cursor.getString(5))
                 )
-                results += StoredMessage(envelope, MessageState.QUEUED, false)
+                results += PersistedRelayAttempt(
+                    peerId = cursor.getString(6),
+                    envelope = envelope,
+                    attemptCount = cursor.getInt(8),
+                    state = RelayAttemptState.valueOf(cursor.getString(9)),
+                    nextAttemptAtMillis = cursor.getLong(10)
+                )
             }
         }
         return results
     }
 
+    /** A socket write is not delivery; this only records that a send was attempted. */
     @Synchronized
-    fun recentMessages(limit: Int = 100): List<StoredMessage> {
+    fun markRelayAttemptSent(messageId: String, peerId: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val values = ContentValues().apply {
+            put("state", RelayAttemptState.WAITING_ACK.name)
+            put("attempt_count", "attempt_count + 1")
+            put("next_attempt_at", nowMillis + RELAY_ACK_TIMEOUT_MILLIS)
+            put("last_error", "")
+            put("updated_at", nowMillis)
+        }
+        // Increment atomically in SQL rather than storing an expression as a literal value.
+        val db = writableDatabase
+        return db.compileStatement(
+            """
+            UPDATE relay_attempts
+            SET state = ?, attempt_count = attempt_count + 1, next_attempt_at = ?,
+                last_error = NULL, updated_at = ?
+            WHERE message_id = ? AND peer_id = ? AND state IN (?, ?)
+            """.trimIndent()
+        ).run {
+            bindString(1, RelayAttemptState.WAITING_ACK.name)
+            bindLong(2, nowMillis + RELAY_ACK_TIMEOUT_MILLIS)
+            bindLong(3, nowMillis)
+            bindString(4, messageId)
+            bindString(5, peerId)
+            bindString(6, RelayAttemptState.QUEUED.name)
+            bindString(7, RelayAttemptState.RETRY.name)
+            executeUpdateDelete() > 0
+        }
+    }
+
+    /** Requeues a failed/timed-out next-hop send with bounded exponential backoff. */
+    @Synchronized
+    fun retryRelayAttempt(
+        messageId: String,
+        peerId: String,
+        error: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val db = writableDatabase
+        val attempts = db.rawQuery(
+            "SELECT attempt_count FROM relay_attempts WHERE message_id = ? AND peer_id = ?",
+            arrayOf(messageId, peerId)
+        ).use { if (it.moveToFirst()) it.getInt(0) else return false }
+        val exhausted = attempts >= MAX_RELAY_ATTEMPTS
+        val delay = (RELAY_RETRY_BASE_MILLIS * (1L shl attempts.coerceAtMost(6)))
+            .coerceAtMost(RELAY_RETRY_MAX_MILLIS)
+        val values = ContentValues().apply {
+            put("state", if (exhausted) RelayAttemptState.FAILED.name else RelayAttemptState.RETRY.name)
+            put("next_attempt_at", nowMillis + delay)
+            put("last_error", error.take(256))
+            put("updated_at", nowMillis)
+        }
+        return db.update(
+            "relay_attempts", values, "message_id = ? AND peer_id = ? AND state != ?",
+            arrayOf(messageId, peerId, RelayAttemptState.ACCEPTED.name)
+        ) > 0
+    }
+
+    /** A next-hop receipt is not final-recipient delivery; it only completes this hop's attempt. */
+    @Synchronized
+    fun acknowledgeRelayHop(messageId: String, peerId: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val values = ContentValues().apply {
+            put("state", RelayAttemptState.ACCEPTED.name)
+            put("updated_at", nowMillis)
+            putNull("last_error")
+        }
+        return writableDatabase.update(
+            "relay_attempts", values, "message_id = ? AND peer_id = ? AND state = ?",
+            arrayOf(messageId, peerId, RelayAttemptState.WAITING_ACK.name)
+        ) > 0
+    }
+
+    @Synchronized
+    fun pendingOutgoing(nowMillis: Long = System.currentTimeMillis(), limit: Int = 100): List<StoredMessage> =
+        queryMessages(
+            selection = "expires_at > ? AND received = 0 AND state = ?",
+            args = arrayOf(nowMillis.toString(), MessageState.QUEUED.name),
+            orderBy = "created_at ASC",
+            limit = limit
+        )
+
+    @Synchronized
+    fun recentMessages(limit: Int = 100): List<StoredMessage> =
+        queryMessages(null, emptyArray(), "created_at DESC", limit).asReversed()
+
+    private fun queryMessages(
+        selection: String?,
+        args: Array<String>,
+        orderBy: String,
+        limit: Int
+    ): List<StoredMessage> {
         val results = mutableListOf<StoredMessage>()
         readableDatabase.query(
-            "messages",
-            null,
-            null,
-            null,
-            null,
-            null,
-            "created_at DESC",
+            "messages", null, selection, args, null, null, orderBy,
             limit.coerceIn(1, 500).toString()
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -174,15 +310,26 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
                 )
             }
         }
-        return results.asReversed()
+        return results
     }
 
     @Synchronized
-    fun clearAllMessages(): Int = writableDatabase.delete("messages", null, null)
+    fun clearAllMessages(): Int {
+        val db = writableDatabase
+        db.delete("relay_attempts", null, null)
+        return db.delete("messages", null, null)
+    }
 
     @Synchronized
-    fun pruneExpired(nowMillis: Long = System.currentTimeMillis()): Int =
-        writableDatabase.delete("messages", "expires_at <= ?", arrayOf(nowMillis.toString()))
+    fun pruneExpired(nowMillis: Long = System.currentTimeMillis()): Int {
+        val db = writableDatabase
+        db.delete(
+            "relay_attempts",
+            "message_id IN (SELECT id FROM messages WHERE expires_at <= ?)",
+            arrayOf(nowMillis.toString())
+        )
+        return db.delete("messages", "expires_at <= ?", arrayOf(nowMillis.toString()))
+    }
 
     @Synchronized
     fun messageCount(): Int =
@@ -192,6 +339,10 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
 
     companion object {
         private const val DATABASE_NAME = "freelink_messages.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 2
+        const val RELAY_ACK_TIMEOUT_MILLIS = 30_000L
+        private const val RELAY_RETRY_BASE_MILLIS = 5_000L
+        private const val RELAY_RETRY_MAX_MILLIS = 5 * 60_000L
+        private const val MAX_RELAY_ATTEMPTS = 8
     }
 }
