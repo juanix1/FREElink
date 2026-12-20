@@ -79,6 +79,14 @@ class DeviceIdentity {
         }
     }
 
+    fun createSessionCipher(
+        peerPublicKeyBase64: String,
+        salt: ByteArray,
+        transcriptContext: ByteArray
+    ): SessionCipher = SessionCipher(
+        deriveSessionKey(peerPublicKeyBase64, salt, transcriptContext)
+    )
+
     private fun signingKeyPair(): KeyPair = getOrCreateKeyPair(
         SIGNING_ALIAS,
         KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
