@@ -28,7 +28,7 @@ Bluetooth and Wi-Fi Direct discovery are separate. Wi-Fi Direct may discover dev
 
 ## Security architecture boundary
 
-Device identity, ECDH, HKDF, and session-cipher primitives exist in the repository, but they are not integrated into the live TCP protocol. No custom handshake should be introduced. Before integration, select a maintained, reviewed protocol implementation compatible with the supported Android API range, define the exact handshake and trust model, and test it against official vectors and negative cases.
+Device identity, ECDH, HKDF, session-cipher primitives, and a persistent peer-key trust store exist in the repository, but none are integrated into the live TCP protocol. The trust store requires an authenticated handshake caller and explicit UI confirmation before it can establish trust. No custom handshake should be introduced. Before integration, select a maintained, reviewed protocol implementation compatible with the supported Android API range, define the exact handshake and trust model, and test it against official vectors and negative cases.
 
 See [SECURITY.md](SECURITY.md) for the current threat boundary and release gates, and [SECURE_TRANSPORT_DECISION.md](SECURE_TRANSPORT_DECISION.md) for the recorded library evaluation and selection requirements.
 
