@@ -52,16 +52,25 @@ data class MessageEnvelope(
         fun fromJson(json: String): MessageEnvelope {
             val value = JSONObject(json)
             require(value.getInt("v") == CURRENT_PROTOCOL_VERSION) { "Unsupported message protocol" }
+            val id = value.getString("id")
+            val sender = value.getString("from")
+            val recipient = value.getString("to")
+            val created = value.getLong("created")
+            val expires = value.getLong("expires")
             val hops = value.getInt("hops")
-            require(hops in 0..DEFAULT_HOP_LIMIT) { "Invalid hop limit" }
             val body = value.getString("payload")
-            require(body.length <= MAX_TEXT_LENGTH) { "Message is too large" }
+            require(id.isNotBlank() && id.length <= 64) { "Invalid message ID" }
+            require(sender.isNotBlank() && sender.length <= 128) { "Invalid sender ID" }
+            require(recipient.isNotBlank() && recipient.length <= 128) { "Invalid recipient ID" }
+            require(created > 0 && expires > created) { "Invalid message timestamps" }
+            require(hops in 0..DEFAULT_HOP_LIMIT) { "Invalid hop limit" }
+            require(body.isNotBlank() && body.length <= MAX_TEXT_LENGTH) { "Invalid message payload" }
             return MessageEnvelope(
-                id = value.getString("id"),
-                senderId = value.getString("from"),
-                recipientId = value.getString("to"),
-                createdAtMillis = value.getLong("created"),
-                expiresAtMillis = value.getLong("expires"),
+                id = id,
+                senderId = sender,
+                recipientId = recipient,
+                createdAtMillis = created,
+                expiresAtMillis = expires,
                 hopLimit = hops,
                 payload = body,
                 protocolVersion = value.getInt("v")
