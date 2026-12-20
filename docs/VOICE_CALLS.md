@@ -1,18 +1,23 @@
 # FREElink voice calls
 
-Status: **audio and call-lifecycle foundations only; no network call is implemented**
+Status: **audio and protocol foundations only; no network call is implemented**
 
 ## Implemented foundations
 
 - A deterministic call lifecycle model covers outgoing/incoming ringing, accept, active, reject, hang-up, remote hang-up, failure, and reset.
 - A low-latency Android PCM engine captures and plays 16 kHz mono, 16-bit audio in 20 ms frames (640 bytes per frame).
 - Playback buffering is bounded to ten frames; old queued audio is dropped under congestion rather than allowing latency to grow without limit.
+- A versioned media-frame codec validates call IDs, sequence numbers, exact PCM frame size, malformed lengths, and trailing bytes.
+- A sequence guard rejects duplicate and out-of-order frames for an ordered stream.
 - The manifest declares microphone permission. The calling UI must request RECORD_AUDIO at runtime only after the user initiates a call.
+
+The media-frame codec is **not encryption or authentication**. Its output must not be sent over the current plaintext TCP message transport.
 
 ## Not implemented
 
 - Call invitation/accept/reject signaling over an authenticated peer session.
-- Audio packet framing, encryption, replay protection, congestion control, jitter buffering, packet-loss concealment, and adaptive bitrate.
+- A live encrypted media channel that uses the media-frame codec, per-direction keys, and replay protection.
+- Congestion control, jitter buffering, packet-loss concealment, and adaptive bitrate.
 - A microphone permission flow, call screen, mute/speaker controls, call timer, and foreground call service.
 - Call teardown integrated with Wi-Fi Direct disconnect, peer loss, and app lifecycle.
 - Physical-device voice quality, echo, latency, and battery tests.
