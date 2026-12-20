@@ -48,13 +48,13 @@ class CallSessionStateMachine {
 
     @Synchronized
     fun onConnected(nowMillis: Long = System.currentTimeMillis()): Boolean {
-        val current = when (val value = state) {
-            is State.Connecting -> value
-            is State.OutgoingRinging -> value
+        val (callId, peerId) = when (val value = state) {
+            is State.Connecting -> value.callId to value.peerId
+            is State.OutgoingRinging -> value.callId to value.peerId
             else -> return false
         }
         require(nowMillis > 0) { "Connection timestamp must be positive" }
-        state = State.Active(current.callId, current.peerId, nowMillis)
+        state = State.Active(callId, peerId, nowMillis)
         return true
     }
 
