@@ -5,11 +5,11 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
-import android.media.AudioManager
 import android.os.Build
 import java.io.Closeable
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -135,7 +135,7 @@ class VoiceAudioEngine(
     private fun playbackLoop(output: AudioTrack) {
         try {
             while (running.get() && !closed.get()) {
-                val frame = playbackQueue.take()
+                val frame = playbackQueue.poll(100, TimeUnit.MILLISECONDS) ?: continue
                 var offset = 0
                 while (offset < frame.size && running.get() && !closed.get()) {
                     val written = output.write(frame, offset, frame.size - offset, AudioTrack.WRITE_BLOCKING)
