@@ -20,6 +20,7 @@ class SessionCipher(sessionKey: ByteArray) {
         require(key.size == KEY_BYTES) { "Session key must be 256 bits" }
     }
 
+    @Synchronized
     fun encrypt(messageId: String, plaintext: ByteArray): ByteArray {
         check(!destroyed.get()) { "Session cipher has been destroyed" }
         require(messageId.isNotBlank()) { "Message ID is required as authenticated data" }
@@ -34,6 +35,7 @@ class SessionCipher(sessionKey: ByteArray) {
             .array()
     }
 
+    @Synchronized
     fun decrypt(messageId: String, encrypted: ByteArray): ByteArray {
         check(!destroyed.get()) { "Session cipher has been destroyed" }
         require(messageId.isNotBlank()) { "Message ID is required as authenticated data" }
@@ -47,6 +49,7 @@ class SessionCipher(sessionKey: ByteArray) {
         return cipher.doFinal(ciphertext)
     }
 
+    @Synchronized
     fun destroy() {
         if (destroyed.compareAndSet(false, true)) key.fill(0)
     }
