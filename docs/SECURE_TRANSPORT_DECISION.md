@@ -41,6 +41,14 @@ This is a preliminary engineering screen, not a security audit. Project activity
 - Add persistent trust/fingerprint UI before allowing a peer to exchange user messages.
 - Update the security documentation only after the live path and negative tests are integrated.
 
+## Frame codec implementation status (2026-12-20)
+
+A bounded authenticated frame codec now exists at `security/SecureTransportFrameCodec.kt`. It wraps application payload bytes with a versioned header, monotonic per-direction sequence number, and AES-GCM ciphertext. The sequence value is authenticated as associated data; the receiver requires the exact next sequence and rejects replay, out-of-order delivery, malformed lengths, and authentication failures. Closing the codec destroys its directional cipher keys.
+
+Unit tests cover round-trip decoding, out-of-order delivery, replay, ciphertext tampering, malformed lengths, payload bounds, and key destruction.
+
+**This does not complete the secure transport.** The codec assumes that a trusted authenticated handshake has already supplied independent send and receive keys. FREElink does not yet have that live handshake, identity-to-session binding, trust-confirmation UI, or TCP integration. The codec must not be instantiated with keys derived from an unauthenticated peer or used to send live application traffic until those pieces are implemented and reviewed. Existing TCP remains plaintext.
+
 ## Current outcome
 
 No library is added and no claim of secure transport is made by this decision record. The current direct TCP message and acknowledgement frames remain unauthenticated and unencrypted in transit. The existing ECDH, HKDF, and AES-GCM classes remain primitives only.
