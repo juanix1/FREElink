@@ -31,7 +31,7 @@ class VoiceMediaFrameTest {
         val encoded = VoiceMediaFrame("call-123", 1, ByteArray(640)).encode()
         val wrongMagic = encoded.copyOf().also { it[0] = 0 }
         val wrongVersion = encoded.copyOf().also { it[4] = 2 }
-        val wrongLength = encoded.copyOf().also { it[encoded.size - 642] = 0 }
+        val wrongLength = encoded.copyOf().also { it[encoded.size - 641] = 1 }
         assertDecodeFails(wrongMagic)
         assertDecodeFails(wrongVersion)
         assertDecodeFails(wrongLength)
