@@ -178,6 +178,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         messageStore = com.freelink.app.data.MessageStore(this)
+        messageStore?.recentMessages()?.forEach { stored ->
+            chatLines.add(if (stored.received) "${stored.envelope.senderId.take(8)}: ${stored.envelope.payload}" else "Me: ${stored.envelope.payload}")
+        }
 
         setContent {
             MaterialTheme(
