@@ -59,6 +59,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -76,6 +78,7 @@ class MainActivity : ComponentActivity() {
     private var isMessageChannelConnected by mutableStateOf(false)
     private var localDeviceId: String = ""
     private var messageStore: com.freelink.app.data.MessageStore? = null
+    private val databaseExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var wifiSession: com.freelink.app.data.WifiDirectSession? = null
 
     private var bluetoothAdapter: BluetoothAdapter? = null
@@ -183,8 +186,26 @@ class MainActivity : ComponentActivity() {
             }
         }
         messageStore = com.freelink.app.data.MessageStore(this)
-        messageStore?.recentMessages()?.forEach { stored ->
-            chatLines.add(if (stored.received) "${stored.envelope.senderId.take(8)}: ${stored.envelope.payload}" else "Me: ${stored.envelope.payload}")
+        databaseExecutor.execute {
+            try {
+                val recent = messageStore?.recentMessages().orEmpty()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        recent.forEach { stored ->
+                            chatLines.add(
+                                if (stored.received) "${stored.envelope.senderId.take(8)}: ${stored.envelope.payload}"
+                                else "Me: ${stored.envelope.payload}"
+                            )
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        connectionStatus = error.message ?: "Could not load local message history"
+                    }
+                }
+            }
         }
 
         setContent {
@@ -389,32 +410,46 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 override fun onMessage(envelope: com.freelink.app.data.MessageEnvelope) {
-                    runOnUiThread {
+                    // SQLite and Keystore operations must not run on the main thread.
+                    databaseExecutor.execute {
                         try {
-                            val inserted = messageStore?.insert(
+                            messageStore?.insert(
                                 envelope,
                                 com.freelink.app.data.MessageState.DELIVERED,
                                 true
-                            ) ?: false
-                            if (inserted) {
-                                chatLines.add("${envelope.senderId.take(8)}: ${envelope.payload}")
-                            }
-                            // Acknowledge only after the inbox write succeeds. Re-ack duplicates
-                            // so a sender can recover if the previous ACK was lost.
+                            )
+                            // ACK only after the inbox write succeeds. Re-ack duplicates so a
+                            // sender can recover if its previous ACK was lost.
                             wifiSession?.acknowledge(envelope.id)
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    val line = "${envelope.senderId.take(8)}: ${envelope.payload}"
+                                    if (line !in chatLines) chatLines.add(line)
+                                }
+                            }
                         } catch (error: Exception) {
-                            connectionStatus = error.message ?: "Could not save incoming message"
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    connectionStatus = error.message ?: "Could not save incoming message"
+                                }
+                            }
                         }
                     }
                 }
                 override fun onAcknowledgement(messageId: String) {
-                    val updated = try {
-                        messageStore?.acknowledgeOutgoing(messageId) ?: false
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (updated) {
-                        runOnUiThread { connectionStatus = "Message acknowledged by connected peer" }
+                    databaseExecutor.execute {
+                        val updated = try {
+                            messageStore?.acknowledgeOutgoing(messageId) ?: false
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (updated) {
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    connectionStatus = "Message acknowledged by connected peer"
+                                }
+                            }
+                        }
                     }
                 }
                 override fun onDisconnected(reason: String) {
@@ -472,40 +507,68 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun clearMessageHistory() {
-        try {
-            messageStore?.clearAllMessages()
-            chatLines.clear()
-            connectionStatus = "Local message history cleared"
-        } catch (error: Exception) {
-            connectionStatus = error.message ?: "Could not clear message history"
+        connectionStatus = "Clearing local message history…"
+        databaseExecutor.execute {
+            try {
+                messageStore?.clearAllMessages()
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        chatLines.clear()
+                        connectionStatus = "Local message history cleared"
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        connectionStatus = error.message ?: "Could not clear message history"
+                    }
+                }
+            }
         }
     }
 
     private fun sendMessage() {
         val body = messageDraft.trim()
         if (body.isEmpty()) return
+        if (!isMessageChannelConnected) {
+            connectionStatus = "Connect to a peer before sending. Your draft is still here."
+            return
+        }
         val envelope = com.freelink.app.data.MessageEnvelope.text(localDeviceId, "direct-peer", body)
-        try {
-            // Persist before queueing the frame: a fast recipient may ACK immediately.
-            // Keep the state QUEUED until a recipient ACK confirms durable inbox storage.
-            val stored = messageStore?.insert(
-                envelope,
-                com.freelink.app.data.MessageState.QUEUED,
-                false
-            ) ?: false
-            if (!stored) throw IllegalStateException("Message could not be saved to the local outbox")
-            chatLines.add("Me: $body")
-            messageDraft = ""
+        messageDraft = ""
+        chatLines.add("Me: $body")
+        connectionStatus = "Saving message to outbox…"
+        databaseExecutor.execute {
             try {
-                wifiSession?.send(envelope)
-                    ?: throw IllegalStateException("No connected Wi-Fi Direct peer")
-                connectionStatus = "Message queued; waiting for recipient acknowledgement"
-            } catch (sendError: Exception) {
-                // Keep the durable outbox entry for a later retry instead of losing the message.
-                connectionStatus = "Saved to outbox. Not sent yet: ${sendError.message ?: "connection unavailable"}"
+                // Persist before queueing the frame: a fast recipient may ACK immediately.
+                // Keep the state QUEUED until a recipient ACK confirms durable inbox storage.
+                val stored = messageStore?.insert(
+                    envelope,
+                    com.freelink.app.data.MessageState.QUEUED,
+                    false
+                ) ?: false
+                if (!stored) throw IllegalStateException("Message could not be saved to the local outbox")
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        try {
+                            wifiSession?.send(envelope)
+                                ?: throw IllegalStateException("No connected Wi-Fi Direct peer")
+                            connectionStatus = "Message queued; waiting for recipient acknowledgement"
+                        } catch (sendError: Exception) {
+                            // Keep the durable outbox entry for a later retry instead of losing it.
+                            connectionStatus = "Saved to outbox. Not sent yet: ${sendError.message ?: "connection unavailable"}"
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        chatLines.remove("Me: $body")
+                        messageDraft = body
+                        connectionStatus = error.message ?: "Message could not be saved"
+                    }
+                }
             }
-        } catch (error: Exception) {
-            connectionStatus = error.message ?: "Message could not be saved"
         }
     }
 
@@ -549,7 +612,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         stopWirelessOperations()
         wifiSession?.close()
-        messageStore?.close()
+        // Queue database closure behind pending operations to avoid closing SQLite mid-write.
+        databaseExecutor.execute { messageStore?.close() }
+        databaseExecutor.shutdown()
         super.onDestroy()
     }
 }
