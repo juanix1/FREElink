@@ -1,10 +1,9 @@
 package com.freelink.app.data
 
 import android.annotation.SuppressLint
-import android.content.Context
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pManager
-import android.net.wifi.p2p.WpsInfo
+import android.net.wifi.WpsInfo
 import java.io.Closeable
 
 /**
@@ -13,7 +12,6 @@ import java.io.Closeable
  * onConnectionChanged() when that broadcast arrives.
  */
 class WifiDirectSession(
-    context: Context,
     private val manager: WifiP2pManager,
     private val channel: WifiP2pManager.Channel,
     private val listener: Listener
