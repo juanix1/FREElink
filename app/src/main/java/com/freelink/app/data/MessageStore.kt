@@ -20,6 +20,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createRelayAttemptsTable(db)
+        if (oldVersion < 3) db.execSQL("ALTER TABLE messages ADD COLUMN route_path TEXT NOT NULL DEFAULT '[]'")
     }
 
     private fun createMessagesTable(db: SQLiteDatabase) {
@@ -34,7 +35,8 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
                 hop_limit INTEGER NOT NULL,
                 encrypted_payload TEXT NOT NULL,
                 state TEXT NOT NULL,
-                received INTEGER NOT NULL DEFAULT 0
+                received INTEGER NOT NULL DEFAULT 0,
+                route_path TEXT NOT NULL DEFAULT '[]'
             )
             """.trimIndent()
         )
@@ -73,6 +75,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
             put("encrypted_payload", vault.encrypt(envelope.payload))
             put("state", state.name)
             put("received", if (received) 1 else 0)
+            put("route_path", JSONArray().apply { envelope.visitedDeviceIds.forEach { put(it) } }.toString())
         }
         return writableDatabase.insertWithOnConflict(
             "messages", null, values, SQLiteDatabase.CONFLICT_IGNORE
@@ -119,6 +122,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         messageId: String,
         peerId: String,
         forwardedHopLimit: Int,
+        forwardedVisitedDeviceIds: List<String>,
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean {
         require(peerId.isNotBlank() && peerId.length <= MessageEnvelope.MAX_IDENTITY_LENGTH &&
@@ -132,6 +136,14 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
             arrayOf(messageId, nowMillis.toString())
         ).use { it.moveToFirst() }
         if (!eligible) return false
+        require(forwardedVisitedDeviceIds.size <= MessageEnvelope.DEFAULT_HOP_LIMIT + 1 &&
+            forwardedVisitedDeviceIds.distinct().size == forwardedVisitedDeviceIds.size) {
+            "Invalid forwarded relay path"
+        }
+        val routeValues = ContentValues().apply {
+            put("route_path", JSONArray().apply { forwardedVisitedDeviceIds.forEach { put(it) } }.toString())
+        }
+        db.update("messages", routeValues, "id = ?", arrayOf(messageId))
         val values = ContentValues().apply {
             put("message_id", messageId)
             put("peer_id", peerId)
@@ -175,7 +187,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
             """
             SELECT m.id, m.sender_id, m.recipient_id, m.created_at, m.expires_at,
                    m.encrypted_payload, r.peer_id, r.forwarded_hop_limit,
-                   r.attempt_count, r.state, r.next_attempt_at
+                   r.attempt_count, r.state, r.next_attempt_at, m.route_path
             FROM relay_attempts r
             INNER JOIN messages m ON m.id = r.message_id
             WHERE m.expires_at > ? AND r.next_attempt_at <= ?
@@ -199,7 +211,8 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
                     createdAtMillis = cursor.getLong(3),
                     expiresAtMillis = cursor.getLong(4),
                     hopLimit = cursor.getInt(7),
-                    payload = vault.decrypt(cursor.getString(5))
+                    payload = vault.decrypt(cursor.getString(5)),
+                    visitedDeviceIds = decodeRoutePath(cursor.getString(11)).ifEmpty { listOf(cursor.getString(1)) }
                 )
                 results += PersistedRelayAttempt(
                     peerId = cursor.getString(6),
@@ -335,7 +348,10 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
                     createdAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("created_at")),
                     expiresAtMillis = cursor.getLong(cursor.getColumnIndexOrThrow("expires_at")),
                     hopLimit = cursor.getInt(cursor.getColumnIndexOrThrow("hop_limit")),
-                    payload = vault.decrypt(cursor.getString(cursor.getColumnIndexOrThrow("encrypted_payload")))
+                    payload = vault.decrypt(cursor.getString(cursor.getColumnIndexOrThrow("encrypted_payload"))),
+                    visitedDeviceIds = decodeRoutePath(
+                        cursor.getString(cursor.getColumnIndexOrThrow("route_path"))
+                    ).ifEmpty { listOf(cursor.getString(cursor.getColumnIndexOrThrow("sender_id"))) }
                 )
                 results += StoredMessage(
                     envelope,
@@ -345,6 +361,11 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
             }
         }
         return results
+    }
+
+    private fun decodeRoutePath(encoded: String): List<String> {
+        val json = JSONArray(encoded)
+        return (0 until json.length()).map { json.getString(it) }
     }
 
     @Synchronized
@@ -373,7 +394,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
 
     companion object {
         private const val DATABASE_NAME = "freelink_messages.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
         const val RELAY_ACK_TIMEOUT_MILLIS = RelayRetrySchedule.ACK_TIMEOUT_MILLIS
         private const val MAX_RELAY_ATTEMPTS = RelayRetrySchedule.MAX_ATTEMPTS
     }
