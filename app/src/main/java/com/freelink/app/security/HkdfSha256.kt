@@ -25,27 +25,35 @@ object HkdfSha256 {
         extractMac.init(SecretKeySpec(effectiveSalt, HMAC_ALGORITHM))
         val pseudoRandomKey = extractMac.doFinal(inputKeyMaterial)
 
-        val expandMac = Mac.getInstance(HMAC_ALGORITHM)
-        expandMac.init(SecretKeySpec(pseudoRandomKey, HMAC_ALGORITHM))
-        val output = ByteArray(outputLength)
         var previousBlock = ByteArray(0)
-        var offset = 0
-        var counter = 1
+        try {
+            val expandMac = Mac.getInstance(HMAC_ALGORITHM)
+            expandMac.init(SecretKeySpec(pseudoRandomKey, HMAC_ALGORITHM))
+            val output = ByteArray(outputLength)
+            var offset = 0
+            var counter = 1
 
-        while (offset < outputLength) {
-            expandMac.reset()
-            expandMac.update(previousBlock)
-            expandMac.update(info)
-            expandMac.update(counter.toByte())
-            previousBlock = expandMac.doFinal()
-            val bytesToCopy = minOf(previousBlock.size, outputLength - offset)
-            previousBlock.copyInto(output, offset, 0, bytesToCopy)
-            offset += bytesToCopy
-            counter++
+            while (offset < outputLength) {
+                expandMac.reset()
+                expandMac.update(previousBlock)
+                expandMac.update(info)
+                expandMac.update(counter.toByte())
+                val nextBlock = expandMac.doFinal()
+
+                // Clear the prior expansion block before replacing the reference.
+                previousBlock.fill(0)
+                previousBlock = nextBlock
+
+                val bytesToCopy = minOf(previousBlock.size, outputLength - offset)
+                previousBlock.copyInto(output, offset, 0, bytesToCopy)
+                offset += bytesToCopy
+                counter++
+            }
+
+            return output
+        } finally {
+            pseudoRandomKey.fill(0)
+            previousBlock.fill(0)
         }
-
-        pseudoRandomKey.fill(0)
-        previousBlock.fill(0)
-        return output
     }
 }
