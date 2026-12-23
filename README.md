@@ -12,14 +12,15 @@ The current `main` branch includes:
 - A Wi-Fi Direct connection controller and bounded length-prefixed TCP transport.
 - An experimental direct text chat screen with local message history.
 - SQLite message storage with Android Keystore AES-GCM encryption at rest. Android backup is disabled because the encryption key is device-bound.
-- Store-and-forward routing policy plus a version-2 SQLite queue for durable per-peer relay attempts, persisted decremented hop counts, and retry deadlines. The queue is not yet connected to the live TCP transport.
+- Store-and-forward routing policy plus a version-2 SQLite queue for durable per-peer relay attempts, persisted decremented hop counts, and retry deadlines.
+- A relay dispatch coordinator that hands due relay attempts to a registry of authenticated peer sessions, records local transport queueing separately from next-hop acknowledgement, and schedules retry when the intended peer is unavailable. This is a tested integration boundary; it is not yet wired to the live TCP connection lifecycle.
 - Android Keystore signing-key and ECDH key-agreement primitives that are not yet integrated into an authenticated live transport.
 
 ## Security and delivery limitations
 
 This build does **not** yet authenticate remote peers or encrypt messages in transit/end-to-end. Do not send sensitive or private information through it. A successful socket write is not proof of final delivery; the app should only mark a message delivered after receiving a recipient acknowledgement.
 
-The current TCP transport supports one connected peer at a time. Persistent per-peer relay attempts, hop decrements, and bounded visited-device paths are stored locally. The routing policy excludes devices already on the path, but path metadata is not authenticated and the queue is not connected to live TCP. Live multi-peer forwarding, authenticated relay receipts, and end-to-end acknowledgement across multiple hops are not implemented.
+The current TCP transport supports one connected peer at a time. The peer-session registry and relay dispatcher are unit-tested abstractions, but live TCP sessions are not yet registered through a verified authentication handshake. Persistent per-peer relay attempts, hop decrements, and bounded visited-device paths are stored locally. Live multi-peer forwarding, authenticated relay receipts, and end-to-end acknowledgement across multiple hops are not implemented.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary and [docs/SECURE_TRANSPORT_IMPLEMENTATION_DECISION.md](docs/SECURE_TRANSPORT_IMPLEMENTATION_DECISION.md) for the secure transport decision record.
 
