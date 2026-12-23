@@ -21,7 +21,11 @@ This build does **not** yet authenticate remote peers or encrypt messages in tra
 
 The current TCP transport supports one connected peer at a time. Persistent per-peer relay attempts, hop decrements, and bounded visited-device paths are stored locally. The routing policy excludes devices already on the path, but path metadata is not authenticated and the queue is not connected to live TCP. Live multi-peer forwarding, authenticated relay receipts, and end-to-end acknowledgement across multiple hops are not implemented.
 
-See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary and release gates. The [secure transport decision record](docs/SECURE_TRANSPORT_DECISION.md) explains why no cryptographic handshake library has been integrated yet and lists the requirements for selecting one.
+See [docs/SECURITY.md](docs/SECURITY.md) for the current security boundary and [docs/SECURE_TRANSPORT_IMPLEMENTATION_DECISION.md](docs/SECURE_TRANSPORT_IMPLEMENTATION_DECISION.md) for the secure transport decision record.
+
+## Stage 9 release readiness
+
+FREElink is **not production-ready**. The exact remaining engineering and verification gates for stages 4–9 are tracked in [docs/STAGE_9_RELEASE_GATE.md](docs/STAGE_9_RELEASE_GATE.md). Use [docs/DEVICE_TEST_REPORT_TEMPLATE.md](docs/DEVICE_TEST_REPORT_TEMPLATE.md) to record evidence from real Android phones. Do not mark a stage complete based only on a successful compile or emulator run.
 
 ## Development-only direct messaging test
 
@@ -41,11 +45,13 @@ Wi-Fi Direct results may include devices that do not have FREElink installed. BL
 
 1. Android application foundation.
 2. Nearby-device discovery using Bluetooth LE and Wi-Fi Direct.
-3. Experimental direct offline text messaging.
+3. Experimental direct text chat over Wi-Fi Direct.
 4. Authenticated peer identity and end-to-end encryption.
 5. Reliable store-and-forward relay across multiple devices.
 6. Delivery/retry semantics, background behaviour, and battery resilience.
-7. Investigate voice communication and cross-platform support.
+7. Voice communication over an authenticated encrypted channel.
+8. Multi-device, performance, battery and compatibility validation.
+9. Release candidate, privacy/security review, signing and installation validation.
 
 ## Important technical reality
 
@@ -68,4 +74,4 @@ Open this repository in Android Studio, sync Gradle, then run the **app** config
 
 ## Release status
 
-**Experimental development build — not production-ready.** Remaining work includes authenticated peer identity, encrypted network transport, multi-peer connections, actual multi-hop relay, robust delivery/retry behaviour, CI verification, and physical-device testing. Do not treat unit tests or a successful compile as proof that offline phone-to-phone communication works on real devices.
+**Experimental development build — not production-ready.** Release is blocked by authenticated/encrypted live transport, live multi-peer relay, reliable end-to-end delivery, completed voice transport, CI verification on the current head, and physical-device testing. Do not treat unit tests or a successful compile as proof that offline phone-to-phone communication works on real devices.
