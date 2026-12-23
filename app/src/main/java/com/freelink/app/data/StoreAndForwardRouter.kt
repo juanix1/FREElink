@@ -4,12 +4,12 @@ package com.freelink.app.data
  * Routing policy and durable relay-queue coordinator.
  *
  * Peer IDs supplied here must come from an authenticated connection layer. This class does
- * not authenticate peers and is not yet wired to the live TCP transport.
+ * not authenticate peers; RelayDispatchCoordinator is the transport hand-off boundary.
  */
 class StoreAndForwardRouter(
     private val localDeviceId: String,
     private val store: MessageStore
-) {
+) : RelayAttemptQueue {
     fun acceptIncoming(envelope: MessageEnvelope): IncomingDecision {
         if (envelope.isExpired()) return IncomingDecision.Rejected("Message expired")
         if (envelope.senderId == localDeviceId || localDeviceId in envelope.visitedDeviceIds) {
@@ -58,27 +58,27 @@ class StoreAndForwardRouter(
     }
 
     /** Due work survives process death and contains the already-decremented envelope. */
-    fun pendingForwardingAttempts(
-        nowMillis: Long = System.currentTimeMillis(),
-        limit: Int = 100
+    override fun pendingForwardingAttempts(
+        nowMillis: Long,
+        limit: Int
     ): List<PersistedRelayAttempt> = store.pendingRelayAttempts(nowMillis, limit)
 
     /** Records an attempted write; it does not claim that the next hop received the message. */
-    fun markForwardingSent(messageId: String, peerId: String, nowMillis: Long = System.currentTimeMillis()): Boolean =
+    override fun markForwardingSent(messageId: String, peerId: String, nowMillis: Long): Boolean =
         store.markRelayAttemptSent(messageId, peerId, nowMillis)
 
-    fun markForwardingRetry(
+    override fun markForwardingRetry(
         messageId: String,
         peerId: String,
         reason: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long
     ): Boolean = store.retryRelayAttempt(messageId, peerId, reason, nowMillis)
 
     /** Confirms only acceptance by this immediate relay hop, never final-recipient delivery. */
-    fun acknowledgeForwardingHop(
+    override fun acknowledgeForwardingHop(
         messageId: String,
         peerId: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long
     ): Boolean = store.acknowledgeRelayHop(messageId, peerId, nowMillis)
 
     fun acknowledgeFinalDelivery(messageId: String) {
