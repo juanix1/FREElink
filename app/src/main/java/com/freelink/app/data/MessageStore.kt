@@ -122,18 +122,6 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         return updated > 0
     }
 
-    /** Legacy unbound acknowledgement helper; secure transports must use the peer-bound overload. */
-    @Deprecated("Use acknowledgeOutgoing(messageId, authenticatedRecipientId)")
-    @Synchronized
-    fun acknowledgeOutgoing(messageId: String): Boolean {
-        val updated = writableDatabase.update(
-            "messages",
-            ContentValues().apply { put("state", MessageState.DELIVERED.name) },
-            "id = ? AND received = 0",
-            arrayOf(messageId)
-        )
-        return updated > 0
-    }
 
     @Synchronized
     fun queuedForRelay(nowMillis: Long = System.currentTimeMillis(), limit: Int = 100): List<StoredMessage> =
