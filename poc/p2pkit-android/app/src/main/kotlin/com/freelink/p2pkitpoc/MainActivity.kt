@@ -1,8 +1,8 @@
 package com.freelink.p2pkitpoc
 
 import android.app.Activity
-import android.os.Bundle
 import android.os.Build
+import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -10,18 +10,25 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import dev.p2pkit.core.AppId
+import dev.p2pkit.core.ConnectionState
 import dev.p2pkit.core.P2pKit
 import dev.p2pkit.core.P2pMessage
 import dev.p2pkit.core.P2pSession
+import dev.p2pkit.core.PeerAuthorizationPolicy
+import dev.p2pkit.core.PeerFingerprint
+import dev.p2pkit.core.SecurityMode
 import dev.p2pkit.transport.lan.lan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /**
  * Isolated API/consumer smoke test for P2pKit rc16.
@@ -33,9 +40,10 @@ import kotlinx.coroutines.withContext
  */
 class MainActivity : Activity() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val observerJobs = mutableListOf<Job>()
+    private val observedSessionIds = mutableSetOf<String>()
     private var kit: P2pKit? = null
     private var activeSession: P2pSession? = null
-    private val observedSessionIds = mutableSetOf<String>()
 
     private lateinit var statusView: TextView
     private lateinit var peerIdInput: EditText
@@ -45,7 +53,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        statusView = TextView(this).apply { text = "P2pKit PoC ready. Start discovery on both devices." }
+        statusView = TextView(this).apply {
+            text = "P2pKit PoC ready. Start discovery on both devices."
+        }
         peerIdInput = EditText(this).apply { hint = "Peer ID shown by the other device" }
         pairingQrInput = EditText(this).apply { hint = "Paste the other device's full pairing QR" }
         messageInput = EditText(this).apply { hint = "Test message" }
@@ -55,14 +65,14 @@ class MainActivity : Activity() {
             setPadding(24, 24, 24, 24)
             addView(statusView, matchWidth())
             addView(Button(this@MainActivity).apply {
-                text = "Start authenticated LAN discovery"
+                text = "Start identity and LAN discovery"
                 setOnClickListener { startKit() }
             }, matchWidth())
             addView(peerIdInput, matchWidth())
             addView(pairingQrInput, matchWidth())
             addView(Button(this@MainActivity).apply {
-                text = "Connect using pinned pairing QR"
-                setOnClickListener { connectPinnedPeer() }
+                text = "Trust peer QR and connect"
+                setOnClickListener { trustPeerAndConnect() }
             }, matchWidth())
             addView(messageInput, matchWidth())
             addView(Button(this@MainActivity).apply {
@@ -75,51 +85,86 @@ class MainActivity : Activity() {
     }
 
     private fun matchWidth(): LinearLayout.LayoutParams =
-        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+    private fun buildKit(trustedFingerprint: PeerFingerprint?): P2pKit =
+        P2pKit.create {
+            appId = AppId(APP_ID)
+            deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "FREElink test device"
+            if (trustedFingerprint != null) {
+                security {
+                    mode = SecurityMode.AuthenticatedV2(
+                        authorization = PeerAuthorizationPolicy.PinnedOnly(setOf(trustedFingerprint))
+                    )
+                }
+            }
+            transports { lan(this@MainActivity.applicationContext) }
+        }
+
+    private suspend fun buildKitOffMain(trustedFingerprint: PeerFingerprint?): P2pKit =
+        withContext(Dispatchers.IO) {
+            // P2pKit performs Android Keystore work during create().
+            buildKit(trustedFingerprint)
+        }
+
+    private suspend fun startServices(created: P2pKit) {
+        created.start()
+        created.startAdvertising()
+        created.startDiscovery()
+        observeKit(created)
+    }
+
+    private fun observeKit(created: P2pKit) {
+        observerJobs.forEach { it.cancel() }
+        observerJobs.clear()
+
+        observerJobs += appScope.launch {
+            created.peers.collect { peers ->
+                val rows = peers.joinToString(separator = "\n") {
+                    "${it.name} | ${it.id.value} | ${it.platform}"
+                }.ifBlank { "No peers discovered yet." }
+                statusView.append("\n\nDiscovered peers:\n$rows")
+            }
+        }
+        observerJobs += appScope.launch {
+            created.incomingSessions.collect { session ->
+                observeSession(session)
+                statusView.append("\nAuthenticated incoming session: ${session.peer.id.value}")
+            }
+        }
+    }
 
     private fun startKit() {
         if (kit != null) {
-            statusView.text = "P2pKit is already initialized on this screen."
+            statusView.append("\nP2pKit is already initialized on this screen.")
             return
         }
         statusView.text = "Creating persistent secure identity…"
         appScope.launch {
             try {
-                // P2pKit performs Keystore work during create(), so keep it off the UI thread.
-                val created = withContext(Dispatchers.IO) {
-                    P2pKit.create {
-                        appId = AppId("com.freelink.shared-poc")
-                        deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "FREElink test device"
-                        transports { lan(this@MainActivity.applicationContext) }
-                    }
-                }
+                val savedPin = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                    .getString(TRUSTED_FINGERPRINT, null)
+                    ?.let(PeerFingerprint::parseOrNull)
+                val created = buildKitOffMain(savedPin)
                 kit = created
                 statusView.text = buildString {
                     appendLine("Local peer ID: ${created.localPeerId.value}")
                     appendLine("Fingerprint: ${created.localFingerprint}")
                     appendLine("Pairing QR (share through a trusted channel):")
                     appendLine(created.localPairingQr ?: "Unavailable")
+                    appendLine(
+                        if (savedPin == null) {
+                            "No remote peer pinned yet. Unknown peers are rejected."
+                        } else {
+                            "Saved peer fingerprint loaded. Exact pin admission is active."
+                        }
+                    )
                     appendLine("Starting LAN transport…")
                 }
-
-                created.start()
-                created.startAdvertising()
-                created.startDiscovery()
-
-                appScope.launch {
-                    created.peers.collect { peers ->
-                        val rows = peers.joinToString(separator = "\n") {
-                            "${it.name} | ${it.id.value} | ${it.platform}"
-                        }.ifBlank { "No peers discovered yet." }
-                        statusView.append("\n\nDiscovered peers:\n$rows")
-                    }
-                }
-                appScope.launch {
-                    created.incomingSessions.collect { session ->
-                        observeSession(session)
-                        statusView.append("\nAuthenticated incoming session: ${session.peer.id.value}")
-                    }
-                }
+                startServices(created)
                 statusView.append("\nAdvertising and discovery started. No internet rendezvous is used.")
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -129,43 +174,77 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun connectPinnedPeer() {
+    private fun trustPeerAndConnect() {
         val current = kit ?: run {
-            statusView.append("\nStart the kit first.")
+            statusView.append("\nStart identity and discovery first.")
             return
         }
         val peerId = peerIdInput.text.toString().trim()
         val qr = pairingQrInput.text.toString().trim()
         if (peerId.isBlank() || qr.isBlank()) {
-            statusView.append("\nEnter the peer ID and full pairing QR.")
+            statusView.append("\nEnter the discovered peer ID and full pairing QR.")
             return
         }
 
         appScope.launch {
             try {
-                val expectedFingerprint = current.parsePeerPairingQr(qr)
-                    ?: error("Pairing QR is invalid or belongs to a different FREElink app ID.")
-                val peer = current.peers.value.firstOrNull { it.id.value == peerId }
-                    ?: error("That peer is not currently discovered.")
-                val session = current.connect(peer, expectedFingerprint)
+                // This validates canonical QR text and its exact AppId binding.
+                val trustedFingerprint = current.parsePeerPairingQr(qr)
+                    ?: error("Pairing QR is invalid or belongs to a different app ID.")
+
+                // Persist only after explicit user action and successful QR validation.
+                getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                    .putString(TRUSTED_FINGERPRINT, trustedFingerprint.value)
+                    .apply()
+
+                statusView.append("\nPeer QR validated. Restarting with exact inbound/outbound pin…")
+                current.stop()
+                kit = null
+                activeSession = null
+                observerJobs.forEach { it.cancel() }
+                observerJobs.clear()
+
+                // RejectUnknown is the default. A per-connect pin authorizes the
+                // outgoing attempt only; PinnedOnly also authorizes this exact
+                // fingerprint when the other device initiates the incoming session.
+                val pairedKit = buildKitOffMain(trustedFingerprint)
+                kit = pairedKit
+                statusView.append("\nLocal fingerprint after restart: ${pairedKit.localFingerprint}")
+                startServices(pairedKit)
+
+                val peer = withTimeout(20_000) {
+                    pairedKit.peers.first { peers -> peers.any { it.id.value == peerId } }
+                        .first { it.id.value == peerId }
+                }
+                val session = pairedKit.connect(peer, trustedFingerprint)
                 activeSession = session
                 observeSession(session)
                 statusView.append("\nAuthenticated session connected to ${session.peer.id.value}.")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                statusView.append("\nPinned connection rejected: ${error.message ?: error::class.java.simpleName}")
+                statusView.append("\nPinned connection rejected or timed out: ${error.message ?: error::class.java.simpleName}")
             }
         }
     }
 
     private fun observeSession(session: P2pSession) {
         if (!observedSessionIds.add(session.id)) return
-        appScope.launch {
+        val messageJob = appScope.launch {
             session.incoming.collect { message ->
                 when (message) {
-                    is P2pMessage.Text -> statusView.append("\nReceived authenticated text: ${message.value}")
-                    is P2pMessage.Binary -> statusView.append("\nReceived authenticated binary payload: ${message.sizeBytes} bytes")
+                    is P2pMessage.Text ->
+                        statusView.append("\nReceived authenticated text: ${message.value}")
+                    is P2pMessage.Binary ->
+                        statusView.append("\nReceived authenticated binary payload: ${message.sizeBytes} bytes")
+                }
+            }
+        }
+        appScope.launch {
+            session.state.collect { state ->
+                if (state == ConnectionState.Closed || state == ConnectionState.Failed) {
+                    messageJob.cancel()
+                    if (activeSession === session) activeSession = null
                 }
             }
         }
@@ -194,15 +273,22 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         val current = kit
+        observerJobs.forEach { it.cancel() }
         appScope.launch {
             try {
                 current?.stop()
             } catch (_: Exception) {
-                // PoC teardown is best effort; the app never treats it as delivery evidence.
+                // PoC teardown is best effort; it is not delivery evidence.
             } finally {
                 appScope.cancel()
             }
         }
         super.onDestroy()
+    }
+
+    private companion object {
+        const val APP_ID = "com.freelink.shared-poc"
+        const val PREFERENCES = "freelink_p2pkit_poc"
+        const val TRUSTED_FINGERPRINT = "trusted_fingerprint_v1"
     }
 }
