@@ -39,8 +39,9 @@ The published group changed at rc16 to `io.github.p2pkit`. All P2pKit modules in
 
 - PR #8 added an isolated P2pKit Android consumer and its dedicated Gradle 9.7 / AGP 9.3.1 / Kotlin 2.4.20 build. The published rc16 dependency resolved and the debug APK compiled.
 - PR #10 added Android Wi-Fi Direct group controls, the P2pKit Android manual-IP sidecar, mutual QR/fingerprint pinning, and manual endpoint connection. Its dedicated P2pKit build and the existing FREElink Android build/unit tests passed.
+- PR #12 added a PoC codec matching FREElink's v1 message-envelope JSON schema and carries it over the authenticated P2pKit session. The receiver binds envelope sender/recipient IDs to the authenticated remote/local peer IDs and rejects malformed or expired envelopes. Dedicated tests cover JSON round-trip, relay-hop updates, expiry, session identity binding, and unsupported protocol versions.
 - The debug APK is uploaded as the `freelink-p2pkit-rc16-poc-debug` artifact on [GitHub Actions run #51510007809](https://github.com/juanix1/FREElink/actions/runs/51510007809). The artifact is retained for 14 days.
-- These are compile/test results only. No two-phone Wi-Fi Direct connection, authenticated message exchange, reconnect, or mesh relay has been physically verified.
+- These are compile/test results only. The envelope bridge is still separate from the production SQLite message store and durable relay queue. No two-phone Wi-Fi Direct connection, authenticated message exchange, reconnect, or mesh relay has been physically verified.
 
 ## Decision
 
