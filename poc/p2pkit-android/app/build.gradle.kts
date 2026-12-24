@@ -27,4 +27,6 @@ dependencies {
     implementation("io.github.p2pkit:p2p-transport-lan-android:0.8.0-rc16")
     implementation("io.github.p2pkit:p2p-network-provisioning-android-android:0.8.0-rc16")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
