@@ -109,6 +109,19 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         )
     }
 
+    /** Requeues one failed transport write without downgrading a receipt that already arrived. */
+    @Synchronized
+    fun resetOutgoingToQueuedIfUnacknowledged(messageId: String, peerId: String): Boolean {
+        require(peerId.isNotBlank()) { "Peer ID is required" }
+        val updated = writableDatabase.update(
+            "messages",
+            ContentValues().apply { put("state", MessageState.QUEUED.name) },
+            "id = ? AND recipient_id = ? AND received = 0 AND state = ?",
+            arrayOf(messageId, peerId, MessageState.SENT_TO_PEER.name)
+        )
+        return updated > 0
+    }
+
     /** Marks delivery only when the authenticated peer is the envelope's intended recipient. */
     @Synchronized
     fun acknowledgeOutgoing(messageId: String, authenticatedRecipientId: String): Boolean {
