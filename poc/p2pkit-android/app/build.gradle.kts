@@ -1,12 +1,6 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -28,6 +22,8 @@ android {
 }
 
 dependencies {
+    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
+    implementation("androidx.compose.runtime:runtime")
     implementation("io.github.p2pkit:p2p-transport-lan-android:0.8.0-rc16")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
