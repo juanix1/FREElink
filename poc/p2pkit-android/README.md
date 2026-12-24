@@ -11,13 +11,31 @@ This is a separate Android consumer app for evaluating the immutable P2pKit
 - Initializes P2pKit's persistent Android secure identity.
 - Starts authenticated LAN discovery and advertising.
 - Displays the local peer ID, fingerprint, and pairing QR.
-- Connects only when the user supplies a discovered peer ID and a valid
-  out-of-band pairing QR for the same app ID.
-- Sends and receives text through an authenticated P2pKit session.
+- Lets the user validate and save the other device's exact pairing fingerprint.
+- Recreates the kit with `PeerAuthorizationPolicy.PinnedOnly` so the exact peer
+  is admitted on both incoming and outgoing connections.
+- Connects using the expected fingerprint and sends/receives authenticated text.
 
-Both devices must use the same app ID: `com.freelink.shared-poc`. Exchange
-pairing QR values through a trusted channel; do not use discovery names or
-Bluetooth/Wi-Fi addresses as identity.
+Both devices must use the same app ID: `com.freelink.shared-poc`.
+
+## Pairing procedure for two phones
+
+1. Install this PoC on both phones and tap **Start identity and LAN discovery**.
+2. Exchange each phone's full pairing QR through a trusted channel.
+3. On each phone, enter the other phone's discovered peer ID and paste its QR.
+4. Tap **Trust peer QR and connect** on both phones. The app validates the QR's
+   app binding, stores the exact fingerprint after the user's explicit action,
+   and restarts P2pKit with a `PinnedOnly` policy.
+5. Send a test message after an authenticated session appears.
+
+P2pKit defaults to `RejectUnknown`. A per-connect expected fingerprint pins
+the outgoing connection; it does not by itself authorize an unpinned inbound
+connection on the other phone. Both phones therefore need to trust the other's
+fingerprint. The PoC does not use the explicitly risky
+`AcceptAnyAuthenticatedSameApp` policy.
+
+Never use discovery names, peer IDs, mDNS records, or Bluetooth/Wi-Fi addresses
+as authentication identity.
 
 ## Build
 
@@ -32,8 +50,8 @@ claimed by a successful build.
 
 - Whether P2pKit's mDNS/TCP LAN transport works over Android Wi-Fi Direct groups
   on the target phones.
-- Two-device pairing, key persistence after reinstall/process restart, reconnect,
-  OEM permission behavior, and real message delivery.
+- Two-device QR pairing, Android Keystore identity persistence across process
+  restarts, reconnect, OEM permission behavior, and real message delivery.
 - Whether P2pKit can be safely integrated with FREElink's current Wi-Fi Direct
   discovery and relay lifecycle.
 
