@@ -97,7 +97,21 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         )
     }
 
-    /** Marks delivery only for a message this device originally sent. */
+    /** Marks delivery only when the authenticated peer is the envelope's intended recipient. */
+    @Synchronized
+    fun acknowledgeOutgoing(messageId: String, authenticatedRecipientId: String): Boolean {
+        require(authenticatedRecipientId.isNotBlank()) { "Authenticated recipient ID is required" }
+        val updated = writableDatabase.update(
+            "messages",
+            ContentValues().apply { put("state", MessageState.DELIVERED.name) },
+            "id = ? AND received = 0 AND recipient_id = ?",
+            arrayOf(messageId, authenticatedRecipientId)
+        )
+        return updated > 0
+    }
+
+    /** Legacy unbound acknowledgement helper; secure transports must use the peer-bound overload. */
+    @Deprecated("Use acknowledgeOutgoing(messageId, authenticatedRecipientId)")
     @Synchronized
     fun acknowledgeOutgoing(messageId: String): Boolean {
         val updated = writableDatabase.update(
