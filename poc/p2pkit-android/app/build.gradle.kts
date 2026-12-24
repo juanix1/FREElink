@@ -23,7 +23,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.srcDir(layout.buildDirectory.dir("generated/freelinkProductionSources").get().asFile)
+            kotlin.directories += layout.buildDirectory.dir("generated/freelinkProductionSources").get().asFile.absolutePath
         }
     }
     compileSdk = 36
