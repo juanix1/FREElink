@@ -14,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -31,10 +33,11 @@ import java.util.concurrent.ConcurrentHashMap
 class P2pKitSessionBridge(
     context: Context,
     private val localPeerId: String,
-    private val scope: CoroutineScope,
+    parentScope: CoroutineScope,
     private val onIncomingMessage: (MessageEnvelope) -> Unit,
     private val onStatus: (String) -> Unit
 ) : AutoCloseable {
+    private val bridgeScope = CoroutineScope(parentScope.coroutineContext + SupervisorJob())
     private val store = MessageStore(context.applicationContext, LocalVault())
     private val registry = PeerSessionRegistry()
     private val workers = ConcurrentHashMap<String, SessionWorker>()
@@ -81,7 +84,7 @@ class P2pKitSessionBridge(
     fun connectedPeerIds(): Set<String> = registry.connectedPeerIds()
 
     private fun dispatchPendingFor(peerId: String) {
-        scope.launch {
+        bridgeScope.launch {
             val pending = withContext(Dispatchers.IO) { store.pendingOutgoing() }
             pending.filter { it.envelope.recipientId == peerId }.forEach { stored ->
                 if (registry.sendTo(peerId, stored.envelope)) {
@@ -158,13 +161,13 @@ class P2pKitSessionBridge(
         fun enqueue(envelope: MessageEnvelope) {
             val result = outbound.trySend(envelope)
             if (result.isFailure) {
-                scope.launch { detach(this@SessionWorker) }
+                bridgeScope.launch { detach(this@SessionWorker) }
                 error("Authenticated peer writer queue is full or closed")
             }
         }
 
         fun start() {
-            jobs += scope.launch(Dispatchers.IO) {
+            jobs += bridgeScope.launch(Dispatchers.IO) {
                 for (envelope in outbound) {
                     try {
                         session.send(P2pMessage.Text(envelope.toJson()))
@@ -184,7 +187,7 @@ class P2pKitSessionBridge(
                 }
             }
 
-            jobs += scope.launch {
+            jobs += bridgeScope.launch {
                 session.incoming.collect { incoming ->
                     if (incoming is P2pMessage.Text) {
                         try {
@@ -203,7 +206,7 @@ class P2pKitSessionBridge(
                 }
             }
 
-            jobs += scope.launch {
+            jobs += bridgeScope.launch {
                 session.state.collect { state ->
                     if (state == ConnectionState.Closed || state == ConnectionState.Failed) {
                         detach(this@SessionWorker)
@@ -231,6 +234,7 @@ class P2pKitSessionBridge(
         closed = true
         workers.values.toList().forEach { it.close() }
         workers.clear()
+        bridgeScope.cancel()
         store.close()
     }
 
