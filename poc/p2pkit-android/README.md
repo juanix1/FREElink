@@ -14,10 +14,13 @@ transport.
 - Mutual, explicit QR/fingerprint pinning with `PinnedOnly`; unknown peers
   remain rejected.
 - Manual endpoint registration with the exact expected peer fingerprint.
-- Authenticated P2pKit sessions carrying the same versioned JSON envelope
-  schema used by FREElink's production message model.
-- Application-level sender/recipient binding against the authenticated P2pKit
-  peer identity, plus envelope expiry and relay-path checks.
+- Reuse of FREElink's actual production `MessageEnvelope`, `MessageStore`,
+  `LocalVault`, and `PeerSessionRegistry` source files in this isolated app.
+- Direct messages persisted to SQLite with bodies encrypted at rest.
+- Application-level immediate-peer identity binding against the authenticated
+  P2pKit session.
+- An authenticated final-recipient receipt sent only after the receiver's
+  SQLite insert completes; duplicate message IDs are acknowledged again.
 
 The app starts P2pKit's TCP data transport but does not start P2pKit mDNS
 advertising/discovery. Android Wi-Fi Direct discovers and joins the group;
@@ -45,8 +48,10 @@ ID: `com.freelink.shared-poc`.
 6. On phone B, enter phone A's IP and port, paste phone A's QR, and tap
    **Connect to trusted group owner**. Phone A should receive the authenticated
    incoming session.
-7. Exchange test messages. A local `send()` success is not a final-delivery
-   receipt.
+7. Exchange test messages. The sender should see the message enter its
+   encrypted outbox, the receiver should see it in the encrypted inbox, and
+   the sender should receive a final-recipient receipt after the receiver's
+   database commit. A local `send()` success alone is not delivery evidence.
 
 The app requests `NEARBY_WIFI_DEVICES` on Android 13+ or
 `ACCESS_FINE_LOCATION` on earlier Android versions because the OS requires
@@ -62,7 +67,7 @@ production FREElink build.
 
 GitHub Actions builds the debug APK and uploads it as
 `freelink-p2pkit-rc16-poc-debug` for 14 days. Open the workflow run in GitHub
-Actions and download that artifact. A successful compile is not a physical
+Actions and download that artifact. A successful compile and unit tests are not a physical
 device test or a security audit.
 
 ## Known unverified items
@@ -73,10 +78,12 @@ device test or a security audit.
   Wi-Fi Direct on Android 8+.
 - Pairing, reconnect, identity persistence across process restarts, and
   actual message exchange on two phones.
-- Full integration with the production SQLite message store and durable relay
-  queue; the PoC envelope bridge is a transport proof, not a production router.
-- Three-phone A→B→C forwarding, relay authorization, delivery receipts, and
-  voice transport.
+- Multi-hop A→B→C forwarding through the production `StoreAndForwardRouter`
+  and `RelayDispatchCoordinator`; the current bridge is direct-message only.
+- Active-session ACK timeout/retransmission. Unacknowledged direct sends are
+  returned to the outbox when the session closes and retried after reconnect.
+- Durable relay retry/next-hop acknowledgements, reverse-path final receipts,
+  background delivery, and voice transport.
 
 If the built-in LAN transport cannot use the Wi-Fi Direct route, the next
 fallback is a dedicated P2pKit `DataTransport` adapter over FREElink's

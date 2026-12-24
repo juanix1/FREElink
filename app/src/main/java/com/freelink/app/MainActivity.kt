@@ -506,19 +506,10 @@ class MainActivity : ComponentActivity() {
 
                 override fun onAcknowledgement(messageId: String) {
                     if (!isCurrentWifiSession(generation)) return
-                    executeDatabaseTask {
-                        if (!isCurrentWifiSession(generation)) return@executeDatabaseTask
-                        val updated = try {
-                            messageStore?.acknowledgeOutgoing(messageId) ?: false
-                        } catch (_: Exception) {
-                            false
-                        }
-                        if (updated) {
-                            runOnUiThread {
-                                if (isCurrentWifiSession(generation) && !isFinishing && !isDestroyed) {
-                                    connectionStatus = "Message acknowledged by connected peer"
-                                }
-                            }
+                    // The legacy TCP channel is not authenticated; its ACK cannot mark a message delivered.
+                    runOnUiThread {
+                        if (isCurrentWifiSession(generation) && !isFinishing && !isDestroyed) {
+                            connectionStatus = "Unverified TCP acknowledgement ignored; secure delivery receipt required."
                         }
                     }
                 }

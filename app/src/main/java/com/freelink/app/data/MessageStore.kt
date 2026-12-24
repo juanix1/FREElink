@@ -97,17 +97,44 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         )
     }
 
-    /** Marks delivery only for a message this device originally sent. */
+    /** Resets unacknowledged direct sends when their authenticated session closes. */
     @Synchronized
-    fun acknowledgeOutgoing(messageId: String): Boolean {
+    fun resetPendingForPeer(peerId: String): Int {
+        require(peerId.isNotBlank()) { "Peer ID is required" }
+        return writableDatabase.update(
+            "messages",
+            ContentValues().apply { put("state", MessageState.QUEUED.name) },
+            "recipient_id = ? AND received = 0 AND state = ?",
+            arrayOf(peerId, MessageState.SENT_TO_PEER.name)
+        )
+    }
+
+    /** Requeues one failed transport write without downgrading a receipt that already arrived. */
+    @Synchronized
+    fun resetOutgoingToQueuedIfUnacknowledged(messageId: String, peerId: String): Boolean {
+        require(peerId.isNotBlank()) { "Peer ID is required" }
         val updated = writableDatabase.update(
             "messages",
-            ContentValues().apply { put("state", MessageState.DELIVERED.name) },
-            "id = ? AND received = 0",
-            arrayOf(messageId)
+            ContentValues().apply { put("state", MessageState.QUEUED.name) },
+            "id = ? AND recipient_id = ? AND received = 0 AND state = ?",
+            arrayOf(messageId, peerId, MessageState.SENT_TO_PEER.name)
         )
         return updated > 0
     }
+
+    /** Marks delivery only when the authenticated peer is the envelope's intended recipient. */
+    @Synchronized
+    fun acknowledgeOutgoing(messageId: String, authenticatedRecipientId: String): Boolean {
+        require(authenticatedRecipientId.isNotBlank()) { "Authenticated recipient ID is required" }
+        val updated = writableDatabase.update(
+            "messages",
+            ContentValues().apply { put("state", MessageState.DELIVERED.name) },
+            "id = ? AND received = 0 AND recipient_id = ?",
+            arrayOf(messageId, authenticatedRecipientId)
+        )
+        return updated > 0
+    }
+
 
     @Synchronized
     fun queuedForRelay(nowMillis: Long = System.currentTimeMillis(), limit: Int = 100): List<StoredMessage> =
@@ -175,7 +202,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
                 updated_at = ?
             WHERE state = ? AND next_attempt_at <= ?
             """.trimIndent(),
-            arrayOf(
+            arrayOf<Any?>(
                 MAX_RELAY_ATTEMPTS,
                 RelayAttemptState.FAILED.name,
                 RelayAttemptState.RETRY.name,
