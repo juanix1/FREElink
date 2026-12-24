@@ -1,6 +1,6 @@
 # Secure transport implementation decision
 
-Status: **P2pKit 0.8.0-rc16 manual-IP Wi-Fi Direct PoC compiles; physical compatibility pending; production protocol not approved**
+Status: **P2pKit 0.8.0-rc16 manual-IP Wi-Fi Direct PoC and envelope bridge tests pass; physical compatibility pending; production protocol not approved**
 
 Last reviewed: 2026-12-24
 
@@ -50,7 +50,7 @@ Reference: https://github.com/p2pKit/P2pKit
 
 Do not implement a custom cryptographic handshake and do not add a release-candidate dependency to the production app solely because its feature list matches the project.
 
-The isolated consumer and manual-IP Wi-Fi Direct PoC now compile, and the existing production Android build/unit tests pass. This is not a physical-device result. Before production integration, two Android phones must form a Wi-Fi Direct group, exchange and mutually pin QR fingerprints, verify the group-owner IP/port from the manual provisioning API, establish an authenticated session, and exchange messages. Test key persistence and reconnect as well. A third phone is still required for A→B→C relay verification.
+The isolated consumer and manual-IP Wi-Fi Direct PoC compile, and the PoC envelope bridge unit tests plus the existing production Android build/unit tests pass. The envelope bridge validates sender/recipient IDs against the authenticated P2pKit session, but it is not yet connected to the production SQLite message store or durable relay queue. This is not a physical-device result. Before production integration, two Android phones must form a Wi-Fi Direct group, exchange and mutually pin QR fingerprints, verify the group-owner IP/port from the manual provisioning API, establish an authenticated session, and exchange messages. Test key persistence and reconnect as well. A third phone is still required for A→B→C relay verification.
 
 If the bundled LAN transport cannot use the Wi-Fi Direct route, evaluate a maintained custom P2pKit `DataTransport` adapter over the existing Wi-Fi Direct TCP socket. Do not write a bespoke handshake, enable an accept-any policy, or fall back to plaintext.
 
