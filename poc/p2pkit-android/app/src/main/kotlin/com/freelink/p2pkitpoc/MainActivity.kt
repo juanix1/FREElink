@@ -24,7 +24,6 @@ import dev.p2pkit.core.AppId
 import dev.p2pkit.core.ConnectionState
 import dev.p2pkit.core.ExperimentalP2pApi
 import dev.p2pkit.core.P2pKit
-import dev.p2pkit.core.P2pMessage
 import dev.p2pkit.core.P2pSession
 import dev.p2pkit.core.PeerAuthorizationPolicy
 import dev.p2pkit.core.PeerFingerprint
@@ -53,6 +52,7 @@ class MainActivity : Activity() {
 
     private var kit: P2pKit? = null
     private var activeSession: P2pSession? = null
+    private var messageBridge: P2pKitSessionBridge? = null
     private var wifiP2p: WifiP2pManager? = null
     private var channel: WifiP2pManager.Channel? = null
     private var receiverRegistered = false
@@ -125,6 +125,7 @@ class MainActivity : Activity() {
             addButton("Connect to trusted group owner") { connectManualPeer() }
             addView(message, matchWidth())
             addButton("Send test message") { sendMessage() }
+            addButton("Show saved inbox/outbox") { showSavedMessages() }
         }
         setContentView(ScrollView(this).apply { addView(layout) })
         initializeWifiDirect()
@@ -285,10 +286,21 @@ class MainActivity : Activity() {
         created.start()
         observerJobs.forEach { it.cancel() }
         observerJobs.clear()
+        messageBridge?.close()
+        messageBridge = P2pKitSessionBridge(
+            applicationContext,
+            created.localPeerId.value,
+            scope,
+            onIncomingMessage = { envelope ->
+                status.append("\nInbox: " + envelope.payload)
+            },
+            onStatus = { line -> status.append("\n" + line) }
+        )
         observerJobs += scope.launch {
             created.incomingSessions.collect { session ->
                 activeSession = session
-                observeSession(session)
+                messageBridge?.attach(session)
+                observeSessionState(session)
                 status.append("\nAuthenticated incoming session from ${session.peer.id.value}.")
             }
         }
@@ -374,6 +386,8 @@ class MainActivity : Activity() {
                 pins += fingerprint.value
                 val trusted = pins.mapNotNull { PeerFingerprint.parseOrNull(it) }.toSet()
 
+                messageBridge?.close()
+                messageBridge = null
                 current.stop()
                 kit = null
                 activeSession = null
@@ -424,7 +438,8 @@ class MainActivity : Activity() {
                 val peer = current.networkProvisioning.createManualPeer(host, port, fingerprint)
                 val session = current.connect(peer, fingerprint)
                 activeSession = session
-                observeSession(session)
+                messageBridge?.attach(session)
+                observeSessionState(session)
                 status.append("\nAuthenticated manual-IP session connected to ${session.peer.id.value}.")
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -434,38 +449,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun observeSession(session: P2pSession) {
+    private fun observeSessionState(session: P2pSession) {
         if (!observedSessions.add(session.id)) return
-        val messages = scope.launch {
-            session.incoming.collect { incoming ->
-                when (incoming) {
-                    is P2pMessage.Text -> {
-                        val envelope = runCatching {
-                            P2pKitMessageEnvelope.fromJson(incoming.value)
-                        }.getOrNull()
-                        val localId = kit?.localPeerId?.value
-                        if (envelope == null || localId == null) {
-                            status.append("\nRejected malformed or unsupported FREElink envelope.")
-                        } else {
-                            try {
-                                envelope.validateSession(session.peer.id.value, localId)
-                                check(!envelope.isExpired()) { "Message expired before delivery." }
-                                status.append(
-                                    "\nReceived FREElink message ${envelope.id} from ${envelope.senderId}: ${envelope.payload}"
-                                )
-                            } catch (error: Exception) {
-                                status.append("\nRejected FREElink envelope: ${error.message}")
-                            }
-                        }
-                    }
-                    is P2pMessage.Binary -> status.append("\nReceived authenticated binary: ${incoming.sizeBytes} bytes")
-                }
-            }
-        }
-        scope.launch {
+        observerJobs += scope.launch {
             session.state.collect { state ->
                 if (state == ConnectionState.Closed || state == ConnectionState.Failed) {
-                    messages.cancel()
                     if (activeSession === session) activeSession = null
                 }
             }
@@ -477,32 +465,53 @@ class MainActivity : Activity() {
             status.append("\nConnect to a peer or wait for an authenticated incoming session.")
             return
         }
+        val bridge = messageBridge ?: run {
+            status.append("\nStart the secure message bridge first.")
+            return
+        }
         val text = message.text.toString()
         if (text.isBlank()) return
         scope.launch {
             try {
-                val senderId = kit?.localPeerId?.value
-                    ?: error("Local P2pKit identity is unavailable.")
-                val envelope = P2pKitMessageEnvelope.text(
-                    senderId = senderId,
-                    recipientId = session.peer.id.value,
-                    body = text
-                )
-                session.send(P2pMessage.Text(envelope.toJson()))
+                val envelope = bridge.sendDirect(session.peer.id.value, text)
                 status.append(
-                    "\nFREElink envelope ${envelope.id} written to secure session; this is not a final-delivery receipt."
+                    "\nOutgoing message " + envelope.id +
+                        " persisted. Delivery status will update after the authenticated recipient receipt."
                 )
                 message.text.clear()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                status.append("\nSend failed: ${error.message ?: error::class.java.simpleName}")
+                status.append("\nSend failed: " + (error.message ?: error::class.java.simpleName))
+            }
+        }
+    }
+
+    private fun showSavedMessages() {
+        val bridge = messageBridge ?: run {
+            status.append("\nStart the secure message bridge first.")
+            return
+        }
+        scope.launch {
+            try {
+                val saved = bridge.recentMessages()
+                val summary = saved.joinToString("\n") { stored ->
+                    val direction = if (stored.received) "INBOX" else "OUTBOX"
+                    direction + " | " + stored.state + " | " +
+                        stored.envelope.senderId + " -> " + stored.envelope.recipientId +
+                        " | " + stored.envelope.payload
+                }.ifBlank { "No saved messages yet." }
+                status.append("\n\nSaved inbox/outbox:\n" + summary)
+            } catch (error: Exception) {
+                status.append("\nCould not load saved messages: " + (error.message ?: error::class.java.simpleName))
             }
         }
     }
 
     override fun onDestroy() {
         val current = kit
+        messageBridge?.close()
+        messageBridge = null
         observerJobs.forEach { it.cancel() }
         if (receiverRegistered) {
             try { unregisterReceiver(receiver) } catch (_: IllegalArgumentException) { }
