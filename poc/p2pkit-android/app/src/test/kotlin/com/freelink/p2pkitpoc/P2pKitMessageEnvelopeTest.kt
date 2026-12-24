@@ -13,7 +13,7 @@ class P2pKitMessageEnvelopeTest {
             senderId = "peer-a",
             recipientId = "peer-b",
             body = "hello offline",
-            nowMillis = 1_700_000_000_000L
+            nowMillis = System.currentTimeMillis()
         )
 
         assertEquals(envelope, P2pKitMessageEnvelope.fromJson(envelope.toJson()))
@@ -22,7 +22,7 @@ class P2pKitMessageEnvelopeTest {
     @Test
     fun relayDecrementsHopBudgetAndAppendsRelayExactlyOnce() {
         val envelope = P2pKitMessageEnvelope.text(
-            "origin", "destination", "relay me", nowMillis = 1_700_000_000_000L
+            "origin", "destination", "relay me", nowMillis = System.currentTimeMillis()
         )
 
         val forwarded = envelope.forwardedBy("relay-1")
@@ -37,7 +37,7 @@ class P2pKitMessageEnvelopeTest {
     @Test
     fun expiredMessageCannotBeRelayed() {
         val envelope = P2pKitMessageEnvelope.text(
-            "origin", "destination", "expired", nowMillis = 1_700_000_000_000L
+            "origin", "destination", "expired", nowMillis = System.currentTimeMillis()
         )
 
         assertTrue(envelope.isExpired(envelope.expiresAtMillis))
@@ -47,7 +47,7 @@ class P2pKitMessageEnvelopeTest {
     @Test
     fun sessionBindingRejectsSpoofedSenderAndWrongRecipient() {
         val envelope = P2pKitMessageEnvelope.text(
-            "peer-a", "peer-b", "hello", nowMillis = 1_700_000_000_000L
+            "peer-a", "peer-b", "hello", nowMillis = System.currentTimeMillis()
         )
 
         assertThrows(IllegalArgumentException::class.java) {
@@ -62,7 +62,7 @@ class P2pKitMessageEnvelopeTest {
     @Test
     fun unsupportedProtocolVersionIsRejected() {
         val json = P2pKitMessageEnvelope.text(
-            "peer-a", "peer-b", "hello", nowMillis = 1_700_000_000_000L
+            "peer-a", "peer-b", "hello", nowMillis = System.currentTimeMillis()
         ).toJson().replace("\"v\":1", "\"v\":99")
 
         assertThrows(IllegalArgumentException::class.java) {
