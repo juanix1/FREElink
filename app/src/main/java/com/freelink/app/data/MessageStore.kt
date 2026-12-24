@@ -189,7 +189,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
                 updated_at = ?
             WHERE state = ? AND next_attempt_at <= ?
             """.trimIndent(),
-            arrayOf(
+            arrayOf<Any?>(
                 MAX_RELAY_ATTEMPTS,
                 RelayAttemptState.FAILED.name,
                 RelayAttemptState.RETRY.name,
