@@ -148,7 +148,7 @@ class MainActivity : Activity() {
             try {
                 val savedPin = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
                     .getString(TRUSTED_FINGERPRINT, null)
-                    ?.let(PeerFingerprint::parseOrNull)
+                    ?.let { PeerFingerprint.parseOrNull(it) }
                 val created = buildKitOffMain(savedPin)
                 kit = created
                 statusView.text = buildString {
