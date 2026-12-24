@@ -137,6 +137,7 @@ class P2pKitSessionBridge(
         require(envelope.recipientId == localPeerId) {
             "This direct-message PoC does not forward messages for another recipient yet"
         }
+        require(!envelope.isExpired()) { "Message expired before delivery" }
 
         // insert() returns only after SQLite has committed the encrypted message.
         // A duplicate is already durable, so it is safe to acknowledge it again.
