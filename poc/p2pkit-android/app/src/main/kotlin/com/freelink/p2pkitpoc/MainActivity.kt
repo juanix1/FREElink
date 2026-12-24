@@ -131,6 +131,7 @@ class MainActivity : Activity() {
         }
         observerJobs += appScope.launch {
             created.incomingSessions.collect { session ->
+                activeSession = session
                 observeSession(session)
                 statusView.append("\nAuthenticated incoming session: ${session.peer.id.value}")
             }
