@@ -1,61 +1,81 @@
 # FREElink P2pKit Android PoC
 
-This is a separate Android consumer app for evaluating the immutable P2pKit
-`0.8.0-rc16` release. It is intentionally not included in the production
-`:app` Gradle build and does not change FREElink's existing transport.
+This separate Android consumer app evaluates the immutable P2pKit
+`0.8.0-rc16` release over an Android Wi-Fi Direct group. It is not part of
+FREElink's production `:app` module and does not change the production
+transport.
 
-## What it checks
+## What this PoC checks
 
-- Resolves the published Android LAN transport artifact from Maven Central.
-- Compiles against P2pKit's Kotlin API with the release's Kotlin/AGP toolchain.
-- Initializes P2pKit's persistent Android secure identity.
-- Starts authenticated LAN discovery and advertising.
-- Displays the local peer ID, fingerprint, and pairing QR.
-- Lets the user validate and save the other device's exact pairing fingerprint.
-- Recreates the kit with `PeerAuthorizationPolicy.PinnedOnly` so the exact peer
-  is admitted on both incoming and outgoing connections.
-- Connects using the expected fingerprint and sends/receives authenticated text.
+- Android Wi-Fi Direct group creation, peer discovery, and joining.
+- P2pKit's published Android LAN TCP transport and Android manual-IP
+  provisioning sidecar.
+- Persistent local secure identity and pairing QR.
+- Mutual, explicit QR/fingerprint pinning with `PinnedOnly`; unknown peers
+  remain rejected.
+- Manual endpoint registration with the exact expected peer fingerprint.
+- Authenticated text messages over the P2pKit session.
 
-Both devices must use the same app ID: `com.freelink.shared-poc`.
+The app starts P2pKit's TCP data transport but does not start P2pKit mDNS
+advertising/discovery. Android Wi-Fi Direct discovers and joins the group;
+P2pKit's `getManualConnectionInfo()` supplies the local TCP port and interface
+addresses, and `createManualPeer(host, port, expectedFingerprint)` registers
+the remote endpoint. This tests whether the LAN TCP transport can use the
+Wi-Fi Direct interface without relying on multicast discovery.
 
-## Pairing procedure for two phones
+## Two-phone procedure (physical test still pending)
 
-1. Install this PoC on both phones and tap **Start identity and LAN discovery**.
-2. Exchange each phone's full pairing QR through a trusted channel.
-3. On each phone, enter the other phone's discovered peer ID and paste its QR.
-4. Tap **Trust peer QR and connect** on both phones. The app validates the QR's
-   app binding, stores the exact fingerprint after the user's explicit action,
-   and restarts P2pKit with a `PinnedOnly` policy.
-5. Send a test message after an authenticated session appears.
+Both phones need Wi-Fi Direct support and this PoC installed. Use the same app
+ID: `com.freelink.shared-poc`.
 
-P2pKit defaults to `RejectUnknown`. A per-connect expected fingerprint pins
-the outgoing connection; it does not by itself authorize an unpinned inbound
-connection on the other phone. Both phones therefore need to trust the other's
-fingerprint. The PoC does not use the explicitly risky
-`AcceptAnyAuthenticatedSameApp` policy.
+1. On phone A, tap **Create Wi-Fi Direct group (host)**.
+2. On phone B, tap **Discover Wi-Fi Direct peers**, copy phone A's device MAC
+   from the peer list, enter it, and tap **Join selected Wi-Fi Direct peer**.
+3. Once the group is connected, tap **Start secure P2pKit listener** on both
+   phones. The app displays each local fingerprint and pairing QR.
+4. Exchange the full pairing QR values through a trusted channel. On each
+   phone, paste the other phone's QR and tap **Trust peer QR**. Both sides must
+   pin the other's fingerprint before an inbound session is accepted.
+5. On the group-owner phone A, tap **Refresh local manual endpoint**. Share
+   the displayed **group owner IP:TCP port** and phone A's pairing QR with
+   phone B.
+6. On phone B, enter phone A's IP and port, paste phone A's QR, and tap
+   **Connect to trusted group owner**. Phone A should receive the authenticated
+   incoming session.
+7. Exchange test messages. A local `send()` success is not a final-delivery
+   receipt.
 
-Never use discovery names, peer IDs, mDNS records, or Bluetooth/Wi-Fi addresses
-as authentication identity.
+The app requests `NEARBY_WIFI_DEVICES` on Android 13+ or
+`ACCESS_FINE_LOCATION` on earlier Android versions because the OS requires
+these permissions for Wi-Fi Direct discovery. The app does not use location
+data; on older Android versions the system may also require Location services
+to be enabled for peer discovery.
 
-## Build
+## Build and APK
 
 The isolated build uses Gradle 9.7.0, AGP 9.3.1, Kotlin 2.4.20, JDK 17,
 Android compile/target SDK 36, and minSdk 26. It does not upgrade the
 production FREElink build.
 
-The GitHub Actions workflow builds the debug APK and uploads it as the
-`freelink-p2pkit-rc16-poc-debug` artifact for 14 days. Open the workflow run
-in GitHub Actions and download that artifact when it is available. No
-physical-device test is claimed by a successful build.
+GitHub Actions builds the debug APK and uploads it as
+`freelink-p2pkit-rc16-poc-debug` for 14 days. Open the workflow run in GitHub
+Actions and download that artifact. A successful compile is not a physical
+device test or a security audit.
 
-## Not yet proven
+## Known unverified items
 
-- Whether P2pKit's mDNS/TCP LAN transport works over Android Wi-Fi Direct groups
-  on the target phones.
-- Two-device QR pairing, Android Keystore identity persistence across process
-  restarts, reconnect, OEM permission behavior, and real message delivery.
-- Whether P2pKit can be safely integrated with FREElink's current Wi-Fi Direct
-  discovery and relay lifecycle.
+- Whether Android exposes the Wi-Fi Direct group interface in
+  `getManualConnectionInfo()` on the target OEM devices.
+- Whether the LAN TCP listener binds/reaches the group-owner address over
+  Wi-Fi Direct on Android 8+.
+- Pairing, reconnect, identity persistence across process restarts, and
+  actual message exchange on two phones.
+- Three-phone A→B→C forwarding, relay authorization, delivery receipts, and
+  voice transport.
 
-P2pKit rc16 is a release candidate, not an independently professionally
-audited production dependency. This PoC is an evaluation only.
+If the built-in LAN transport cannot use the Wi-Fi Direct route, the next
+fallback is a dedicated P2pKit `DataTransport` adapter over FREElink's
+existing Wi-Fi Direct TCP socket. That adapter is not implemented yet.
+
+P2pKit rc16 remains a release candidate, not an independently professionally
+audited production dependency. This PoC is evaluation only.
