@@ -28,7 +28,8 @@ The published group changed at rc16 to `io.github.p2pkit`. All P2pKit modules in
 ## Important limits for FREElink
 
 1. **Release maturity:** rc16 is still a release candidate. The project documents substantial automated and publication evidence, but explicitly says it is not an independent professional cryptographic audit or a complete physical-device qualification.
-2. **Transport fit:** its LAN transport is JmDNS/Bonjour discovery plus TCP over an already reachable local network. It does not provide internet signaling, NAT traversal, or relays. Its public API does not establish that it can attach to FREElink's existing Wi-Fi Direct socket/group lifecycle. Guest/enterprise networks may block multicast or peer TCP.
+2. **Transport fit:** its bundled LAN transport is JmDNS/Bonjour discovery plus TCP over an already reachable local network. It does not provide internet signaling, NAT traversal, or relays. Guest/enterprise networks may block multicast or peer TCP. Its LAN transport has not been shown to attach to FREElink's existing Wi-Fi Direct group lifecycle.
+3. **Possible Wi-Fi Direct adapter:** P2pKit exposes a custom transport SPI (`TransportFactory`, `DataTransport`, optional `DiscoveryTransport`, and `RawConnection`). This makes a dedicated Wi-Fi Direct provider technically plausible: FREElink could retain `WifiP2pManager` for group formation/discovery and expose the resulting TCP socket as an ordered raw byte stream, allowing P2pKit to perform its Noise handshake above it. This is not a drop-in wrapper: the provider must implement resource-safe lifecycle, bounded accept/connect queues, correct peer hints, untrusted discovery handling, and idempotent socket ownership. It must not add a second reader or inspect/alter Noise bytes. No such adapter is implemented or device-tested yet.
 3. **Application policy:** authenticated device identity is not the same as a user's identity or application-level authorization. FREElink must still define who can relay messages, what destinations are allowed, and how end-recipient delivery receipts work.
 4. **Toolchain mismatch:** FREElink currently uses Kotlin Android plugin 2.0.21 and AGP 8.7.3. P2pKit rc16 is built with Kotlin 2.4.20 and AGP 9.3.1. It is not a safe drop-in dependency upgrade. Do not upgrade the production app toolchain merely to try the candidate.
 5. **Java interop:** P2pKit supports Kotlin on Android, not a complete Java-source SDK. FREElink is Kotlin, so this is not a blocker, but the integration boundary must remain Kotlin.
@@ -43,7 +44,8 @@ It is **not approved for production integration yet**. First build a separate co
 - runs the documented Android API 26+ setup;
 - verifies mutual QR/fingerprint pinning and fail-closed rejection of unknown or changed identities;
 - tests two peers on a normal local Wi-Fi network;
-- separately determines whether Wi-Fi Direct can be used as the underlying reachable network without replacing FREElink discovery;
+- first tests whether the bundled LAN transport can use the Wi-Fi Direct group route; if not, evaluates a custom `DataTransport` adapter over the existing Wi-Fi Direct TCP socket;
+- verifies that any custom adapter exposes an ordered raw byte stream, preserves the Noise handshake exclusively for P2pKit, and satisfies transport start/stop/close and bounded-buffer contracts;
 - checks identity persistence and reconnect;
 - records all untested physical-device cases explicitly.
 
