@@ -186,7 +186,7 @@ class P2pKitSessionBridge(
                         throw cancelled
                     } catch (error: Exception) {
                         withContext(Dispatchers.IO) {
-                            store.updateState(envelope.id, MessageState.QUEUED)
+                            store.resetOutgoingToQueuedIfUnacknowledged(envelope.id, peerId)
                         }
                         withContext(Dispatchers.Main.immediate) {
                             onStatus(
