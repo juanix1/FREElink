@@ -97,6 +97,18 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         )
     }
 
+    /** Resets unacknowledged direct sends when their authenticated session closes. */
+    @Synchronized
+    fun resetPendingForPeer(peerId: String): Int {
+        require(peerId.isNotBlank()) { "Peer ID is required" }
+        return writableDatabase.update(
+            "messages",
+            ContentValues().apply { put("state", MessageState.QUEUED.name) },
+            "recipient_id = ? AND received = 0 AND state = ?",
+            arrayOf(peerId, MessageState.SENT_TO_PEER.name)
+        )
+    }
+
     /** Marks delivery only when the authenticated peer is the envelope's intended recipient. */
     @Synchronized
     fun acknowledgeOutgoing(messageId: String, authenticatedRecipientId: String): Boolean {
