@@ -5,6 +5,20 @@ plugins {
 
 android {
     namespace = "com.freelink.p2pkitpoc"
+
+    sourceSets {
+        getByName("main") {
+            java.srcDir(rootProject.file("../../app/src/main/java"))
+            java.include(
+                "com/freelink/p2pkitpoc/**",
+                "com/freelink/app/data/MessageModels.kt",
+                "com/freelink/app/data/MessageStore.kt",
+                "com/freelink/app/data/PeerSessionRegistry.kt",
+                "com/freelink/app/data/RelayRetrySchedule.kt",
+                "com/freelink/app/security/LocalVault.kt"
+            )
+        }
+    }
     compileSdk = 36
 
     defaultConfig {
