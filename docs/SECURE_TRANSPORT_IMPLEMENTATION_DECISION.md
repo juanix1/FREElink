@@ -1,8 +1,8 @@
 # Secure transport implementation decision
 
-Status: **P2pKit 0.8.0-rc16 is the leading PoC candidate; production protocol not yet approved**
+Status: **P2pKit 0.8.0-rc16 manual-IP Wi-Fi Direct PoC compiles; physical compatibility pending; production protocol not approved**
 
-Last reviewed: 2026-12-23
+Last reviewed: 2026-12-24
 
 ## Why this gate exists
 
@@ -34,13 +34,15 @@ Reference: https://github.com/libp2p/specs/tree/master/noise
 
 ### P2pKit Kotlin Multiplatform 0.8.0-rc16
 
-P2pKit now publishes an immutable Maven Central release candidate under `io.github.p2pkit`. It advertises Android API 24+, JVM 17, persistent X25519 identities, Noise_XX_25519_ChaChaPoly_SHA256 authenticated sessions, pairing QR/fingerprint pinning, bounded framing, and a Kotlin API. It is the leading candidate for an isolated proof of concept.
+P2pKit publishes an immutable Maven Central release candidate under `io.github.p2pkit`. It advertises Android API 24+, JVM 17, persistent X25519 identities, Noise_XX_25519_ChaChaPoly_SHA256 authenticated sessions, pairing QR/fingerprint pinning, bounded framing, and a Kotlin API.
 
-Important limits: rc16 remains a release candidate and is not an independent professional cryptographic audit or complete physical-device qualification. Its LAN transport uses JmDNS/Bonjour plus TCP over an already reachable local network; compatibility with FREElink's existing Wi-Fi Direct socket/group lifecycle is not established. P2pKit also does not supply application-level relay authorization or end-recipient delivery semantics.
+The isolated consumer build compiles without changing FREElink's production toolchain. The current PoC uses the Android provisioning sidecar's manual-IP API with the bundled LAN TCP transport, while Android `WifiP2pManager` handles offline group formation and peer discovery. This bypasses mDNS for the connection attempt but does **not** prove that the TCP listener is reachable over Wi-Fi Direct on target OEM devices.
+
+Important limits: rc16 remains a release candidate and is not an independent professional cryptographic audit or complete physical-device qualification. P2pKit does not supply application-level relay authorization or end-recipient delivery semantics.
 
 There is a toolchain mismatch: FREElink currently uses Kotlin Android plugin 2.0.21 and AGP 8.7.3, while P2pKit rc16 source uses Kotlin 2.4.20 and AGP 9.3.1. Do not upgrade the production app just to test the candidate.
 
-Detailed findings and the PoC acceptance criteria are in [P2pKit 0.8.0-rc16 evaluation](P2PKIT_RC16_EVALUATION.md).
+Detailed findings, the PoC build result, and physical acceptance criteria are in [P2pKit 0.8.0-rc16 evaluation](P2PKIT_RC16_EVALUATION.md).
 
 Reference: https://github.com/p2pKit/P2pKit
 
@@ -48,9 +50,9 @@ Reference: https://github.com/p2pKit/P2pKit
 
 Do not implement a custom cryptographic handshake and do not add a release-candidate dependency to the production app solely because its feature list matches the project.
 
-Build a separate consumer/compatibility proof against the immutable P2pKit rc16 artifacts first. It must resolve and build without changing FREElink's production toolchain, verify authenticated QR/fingerprint pinning and fail-closed unknown-peer behavior, test two peers on a normal local Wi-Fi network, and separately determine whether Wi-Fi Direct is a supported underlying network path. Verify identity persistence and reconnect. Physical Android device tests remain mandatory.
+The isolated consumer and manual-IP Wi-Fi Direct PoC now compile, and the existing production Android build/unit tests pass. This is not a physical-device result. Before production integration, two Android phones must form a Wi-Fi Direct group, exchange and mutually pin QR fingerprints, verify the group-owner IP/port from the manual provisioning API, establish an authenticated session, and exchange messages. Test key persistence and reconnect as well. A third phone is still required for A→B→C relay verification.
 
-If the proof of concept fails any mandatory requirement, evaluate a maintained Noise implementation with its supported transport framing, or a standard mutually authenticated TLS design with carefully pinned device identities. Do not write a bespoke handshake.
+If the bundled LAN transport cannot use the Wi-Fi Direct route, evaluate a maintained custom P2pKit `DataTransport` adapter over the existing Wi-Fi Direct TCP socket. Do not write a bespoke handshake, enable an accept-any policy, or fall back to plaintext.
 
 ## Integration sequence after protocol selection
 
