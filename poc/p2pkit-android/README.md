@@ -80,6 +80,8 @@ device test or a security audit.
   actual message exchange on two phones.
 - Multi-hop A→B→C forwarding through the production `StoreAndForwardRouter`
   and `RelayDispatchCoordinator`; the current bridge is direct-message only.
+- Active-session ACK timeout/retransmission. Unacknowledged direct sends are
+  returned to the outbox when the session closes and retried after reconnect.
 - Durable relay retry/next-hop acknowledgements, reverse-path final receipts,
   background delivery, and voice transport.
 
