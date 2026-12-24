@@ -1,6 +1,6 @@
 # Secure transport implementation decision
 
-Status: **evaluation in progress — no production protocol selected**
+Status: **P2pKit 0.8.0-rc16 is the leading PoC candidate; production protocol not yet approved**
 
 Last reviewed: 2026-12-23
 
@@ -32,9 +32,15 @@ The libp2p Noise specification defines a concrete Noise_XX_25519_ChaChaPoly_SHA2
 
 Reference: https://github.com/libp2p/specs/tree/master/noise
 
-### P2pKit Kotlin Multiplatform
+### P2pKit Kotlin Multiplatform 0.8.0-rc16
 
-P2pKit advertises an offline local-network API, Noise-based mutual authentication, persistent identities, Android API 24+, and JVM 17 support. Available project information identifies published artifacts as release candidates, not a mature stable release. It is a promising candidate for a time-boxed proof of concept, not an automatic production dependency. Before adoption, verify the immutable release/tag, Maven coordinates, source-to-artifact correspondence, license, API/lifecycle behavior, Android device tests, and security review status.
+P2pKit now publishes an immutable Maven Central release candidate under `io.github.p2pkit`. It advertises Android API 24+, JVM 17, persistent X25519 identities, Noise_XX_25519_ChaChaPoly_SHA256 authenticated sessions, pairing QR/fingerprint pinning, bounded framing, and a Kotlin API. It is the leading candidate for an isolated proof of concept.
+
+Important limits: rc16 remains a release candidate and is not an independent professional cryptographic audit or complete physical-device qualification. Its LAN transport uses JmDNS/Bonjour plus TCP over an already reachable local network; compatibility with FREElink's existing Wi-Fi Direct socket/group lifecycle is not established. P2pKit also does not supply application-level relay authorization or end-recipient delivery semantics.
+
+There is a toolchain mismatch: FREElink currently uses Kotlin Android plugin 2.0.21 and AGP 8.7.3, while P2pKit rc16 source uses Kotlin 2.4.20 and AGP 9.3.1. Do not upgrade the production app just to test the candidate.
+
+Detailed findings and the PoC acceptance criteria are in [P2pKit 0.8.0-rc16 evaluation](P2PKIT_RC16_EVALUATION.md).
 
 Reference: https://github.com/p2pKit/P2pKit
 
@@ -42,14 +48,7 @@ Reference: https://github.com/p2pKit/P2pKit
 
 Do not implement a custom cryptographic handshake and do not add a release-candidate dependency to the production app solely because its feature list matches the project.
 
-Next engineering action is a small isolated proof of concept evaluating P2pKit's published immutable artifact against the existing two-phone Wi-Fi Direct TCP use case. It must prove:
-
-- offline peer-to-peer connection without internet or vendor servers;
-- mutual authentication and stable identity/fingerprint behavior;
-- reconnect and identity persistence after process restart;
-- bounded message framing and clear connection failure behavior;
-- Android API 26+ compatibility on real devices;
-- no requirement to replace the existing discovery layer prematurely.
+Build a separate consumer/compatibility proof against the immutable P2pKit rc16 artifacts first. It must resolve and build without changing FREElink's production toolchain, verify authenticated QR/fingerprint pinning and fail-closed unknown-peer behavior, test two peers on a normal local Wi-Fi network, and separately determine whether Wi-Fi Direct is a supported underlying network path. Verify identity persistence and reconnect. Physical Android device tests remain mandatory.
 
 If the proof of concept fails any mandatory requirement, evaluate a maintained Noise implementation with its supported transport framing, or a standard mutually authenticated TLS design with carefully pinned device identities. Do not write a bespoke handshake.
 
