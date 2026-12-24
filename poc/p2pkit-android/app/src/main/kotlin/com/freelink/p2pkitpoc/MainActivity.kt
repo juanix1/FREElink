@@ -439,7 +439,25 @@ class MainActivity : Activity() {
         val messages = scope.launch {
             session.incoming.collect { incoming ->
                 when (incoming) {
-                    is P2pMessage.Text -> status.append("\nReceived authenticated text: ${incoming.value}")
+                    is P2pMessage.Text -> {
+                        val envelope = runCatching {
+                            P2pKitMessageEnvelope.fromJson(incoming.value)
+                        }.getOrNull()
+                        val localId = kit?.localPeerId?.value
+                        if (envelope == null || localId == null) {
+                            status.append("\nRejected malformed or unsupported FREElink envelope.")
+                        } else {
+                            try {
+                                envelope.validateSession(session.peer.id.value, localId)
+                                check(!envelope.isExpired()) { "Message expired before delivery." }
+                                status.append(
+                                    "\nReceived FREElink message ${envelope.id} from ${envelope.senderId}: ${envelope.payload}"
+                                )
+                            } catch (error: Exception) {
+                                status.append("\nRejected FREElink envelope: ${error.message}")
+                            }
+                        }
+                    }
                     is P2pMessage.Binary -> status.append("\nReceived authenticated binary: ${incoming.sizeBytes} bytes")
                 }
             }
@@ -463,8 +481,17 @@ class MainActivity : Activity() {
         if (text.isBlank()) return
         scope.launch {
             try {
-                session.send(P2pMessage.Text(text))
-                status.append("\nLocal secure-session write completed; this is not a final-delivery receipt.")
+                val senderId = kit?.localPeerId?.value
+                    ?: error("Local P2pKit identity is unavailable.")
+                val envelope = P2pKitMessageEnvelope.text(
+                    senderId = senderId,
+                    recipientId = session.peer.id.value,
+                    body = text
+                )
+                session.send(P2pMessage.Text(envelope.toJson()))
+                status.append(
+                    "\nFREElink envelope ${envelope.id} written to secure session; this is not a final-delivery receipt."
+                )
                 message.text.clear()
             } catch (cancelled: CancellationException) {
                 throw cancelled
