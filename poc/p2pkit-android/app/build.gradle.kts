@@ -1,6 +1,21 @@
+import org.gradle.api.tasks.Copy
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val copyProductionMessageSources = tasks.register<Copy>("copyProductionMessageSources") {
+    from(rootProject.file("../../app/src/main/java")) {
+        include(
+            "com/freelink/app/data/MessageModels.kt",
+            "com/freelink/app/data/MessageStore.kt",
+            "com/freelink/app/data/PeerSessionRegistry.kt",
+            "com/freelink/app/data/RelayRetrySchedule.kt",
+            "com/freelink/app/security/LocalVault.kt"
+        )
+    }
+    into(layout.buildDirectory.dir("generated/freelinkProductionSources"))
 }
 
 android {
@@ -8,15 +23,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.srcDir(rootProject.file("../../app/src/main/java"))
-            java.include(
-                "com/freelink/p2pkitpoc/**",
-                "com/freelink/app/data/MessageModels.kt",
-                "com/freelink/app/data/MessageStore.kt",
-                "com/freelink/app/data/PeerSessionRegistry.kt",
-                "com/freelink/app/data/RelayRetrySchedule.kt",
-                "com/freelink/app/security/LocalVault.kt"
-            )
+            java.srcDir(layout.buildDirectory.dir("generated/freelinkProductionSources"))
         }
     }
     compileSdk = 36
@@ -43,4 +50,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+
+tasks.named("preBuild").configure {
+    dependsOn(copyProductionMessageSources)
 }
