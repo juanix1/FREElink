@@ -244,9 +244,9 @@ class P2pKitSessionBridge(
     override fun close() {
         if (closed) return
         closed = true
+        bridgeScope.cancel()
         workers.values.toList().forEach { it.close() }
         workers.clear()
-        bridgeScope.cancel()
         store.close()
     }
 
