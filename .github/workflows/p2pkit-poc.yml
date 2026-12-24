@@ -1,0 +1,43 @@
+name: P2pKit Android PoC
+
+on:
+  push:
+    paths:
+      - "poc/p2pkit-android/**"
+      - ".github/workflows/p2pkit-poc.yml"
+  pull_request:
+    paths:
+      - "poc/p2pkit-android/**"
+      - ".github/workflows/p2pkit-poc.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-poc:
+    name: Resolve and compile P2pKit rc16 consumer
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 9.7.0
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.7.0"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Compile isolated P2pKit PoC
+        run: gradle --no-daemon --stacktrace -p poc/p2pkit-android :app:assembleDebug
