@@ -1,6 +1,6 @@
 # Secure transport implementation decision
 
-Status: **P2pKit 0.8.0-rc16 manual-IP Wi-Fi Direct PoC and envelope bridge tests pass; physical compatibility pending; production protocol not approved**
+Status: **P2pKit PoC and encrypted direct-message bridge build/tests pass; multi-hop and physical compatibility pending; production protocol not approved**
 
 Last reviewed: 2026-12-24
 
@@ -50,7 +50,7 @@ Reference: https://github.com/p2pKit/P2pKit
 
 Do not implement a custom cryptographic handshake and do not add a release-candidate dependency to the production app solely because its feature list matches the project.
 
-The isolated consumer and manual-IP Wi-Fi Direct PoC compile, and the PoC envelope bridge unit tests plus the existing production Android build/unit tests pass. The envelope bridge validates sender/recipient IDs against the authenticated P2pKit session, but it is not yet connected to the production SQLite message store or durable relay queue. This is not a physical-device result. Before production integration, two Android phones must form a Wi-Fi Direct group, exchange and mutually pin QR fingerprints, verify the group-owner IP/port from the manual provisioning API, establish an authenticated session, and exchange messages. Test key persistence and reconnect as well. A third phone is still required for A→B→C relay verification.
+The isolated consumer and manual-IP Wi-Fi Direct PoC compile, and the PoC unit tests plus the production Android build/unit tests pass. PR #14 now reuses FREElink's production SQLite `MessageStore`, `LocalVault`, `MessageEnvelope`, and `PeerSessionRegistry` for direct messages. The receiver persists a message before sending an authenticated final-recipient receipt, and the sender only marks it delivered when the receipt comes from the message's intended peer. The production app also ignores delivery acknowledgements from its legacy unauthenticated TCP path. However, the P2pKit bridge is still direct-message only; it is not connected to `StoreAndForwardRouter` or `RelayDispatchCoordinator`, and it has no active-session receipt timeout/retry. This is not a physical-device result. Before production integration, two Android phones must form a Wi-Fi Direct group, exchange and mutually pin QR fingerprints, verify the group-owner IP/port from the manual provisioning API, establish an authenticated session, exchange messages, and verify key persistence/reconnect. A third phone is still required for A→B→C relay verification.
 
 If the bundled LAN transport cannot use the Wi-Fi Direct route, evaluate a maintained custom P2pKit `DataTransport` adapter over the existing Wi-Fi Direct TCP socket. Do not write a bespoke handshake, enable an accept-any policy, or fall back to plaintext.
 
