@@ -43,8 +43,10 @@ The isolated build uses Gradle 9.7.0, AGP 9.3.1, Kotlin 2.4.20, JDK 17,
 Android compile/target SDK 36, and minSdk 26. It does not upgrade the
 production FREElink build.
 
-The GitHub Actions workflow builds the debug APK. No physical-device test is
-claimed by a successful build.
+The GitHub Actions workflow builds the debug APK and uploads it as the
+`freelink-p2pkit-rc16-poc-debug` artifact for 14 days. Open the workflow run
+in GitHub Actions and download that artifact when it is available. No
+physical-device test is claimed by a successful build.
 
 ## Not yet proven
 
