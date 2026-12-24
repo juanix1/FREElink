@@ -14,7 +14,10 @@ transport.
 - Mutual, explicit QR/fingerprint pinning with `PinnedOnly`; unknown peers
   remain rejected.
 - Manual endpoint registration with the exact expected peer fingerprint.
-- Authenticated text messages over the P2pKit session.
+- Authenticated P2pKit sessions carrying the same versioned JSON envelope
+  schema used by FREElink's production message model.
+- Application-level sender/recipient binding against the authenticated P2pKit
+  peer identity, plus envelope expiry and relay-path checks.
 
 The app starts P2pKit's TCP data transport but does not start P2pKit mDNS
 advertising/discovery. Android Wi-Fi Direct discovers and joins the group;
@@ -70,6 +73,8 @@ device test or a security audit.
   Wi-Fi Direct on Android 8+.
 - Pairing, reconnect, identity persistence across process restarts, and
   actual message exchange on two phones.
+- Full integration with the production SQLite message store and durable relay
+  queue; the PoC envelope bridge is a transport proof, not a production router.
 - Three-phone A→B→C forwarding, relay authorization, delivery receipts, and
   voice transport.
 
