@@ -15,9 +15,11 @@ The public Kotlin API supports:
 - a persistent local peer identity and fingerprint;
 - a pairing QR bound to the app ID;
 - connecting with an expected out-of-band fingerprint;
-- rejecting unknown peers by default;
+- a fail-closed `RejectUnknown` default and exact `PinnedOnly` allowlists;
 - observing incoming and active sessions;
 - text and binary messages.
+
+**Pairing detail:** a per-connect expected fingerprint authorizes the selected outgoing connection. It does not automatically authorize the remote identity on the other device's incoming connection. For ordinary two-way messaging, both devices must exchange and explicitly pin each other's full fingerprint. Configure `SecurityMode.AuthenticatedV2(PeerAuthorizationPolicy.PinnedOnly(...))` with the locally approved fingerprints. Do not use `AcceptAnyAuthenticatedSameApp` as a shortcut; an AppId is public and is not an authorization secret.
 
 On Android, the host must call `P2pKitAndroid.initialize(applicationContext)` before constructing the kit. The SDK owns the secure identity store and uses Android Keystore-wrapped persistent identity storage. It does not silently fall back to plaintext when secure identity setup fails.
 
@@ -39,7 +41,7 @@ P2pKit rc16 is now the leading candidate for an isolated proof of concept becaus
 It is **not approved for production integration yet**. First build a separate consumer/compatibility proof that:
 - resolves the immutable rc16 Maven artifacts and builds without changing FREElink's production toolchain;
 - runs the documented Android API 26+ setup;
-- verifies QR/fingerprint pinning and fail-closed rejection of unknown or changed identities;
+- verifies mutual QR/fingerprint pinning and fail-closed rejection of unknown or changed identities;
 - tests two peers on a normal local Wi-Fi network;
 - separately determines whether Wi-Fi Direct can be used as the underlying reachable network without replacing FREElink discovery;
 - checks identity persistence and reconnect;
@@ -50,7 +52,7 @@ If the library cannot operate over the Wi-Fi Direct network path required by FRE
 ## Required integration safeguards
 
 - Do not add a plaintext fallback or accept an unknown peer just because it appeared in discovery.
-- Pair by exchanging the full QR/fingerprint through a trusted channel, then connect using the expected fingerprint.
+- Pair by exchanging the full QR/fingerprint through a trusted channel, and pin each approved peer before accepting inbound or outgoing sessions.
 - Keep discovery metadata untrusted until the authenticated handshake completes.
 - Bind the authenticated P2pKit peer identity to FREElink's session registry; never use a display name or BLE/Wi-Fi Direct address as identity.
 - Keep relay permissions, message IDs, deduplication, hop acknowledgements, final-recipient receipts, expiry, and durable retry in FREElink's application layer.
