@@ -90,24 +90,24 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
 
-    private fun buildKit(trustedFingerprint: PeerFingerprint?): P2pKit =
+    private fun buildKit(trustedFingerprints: Set<PeerFingerprint>): P2pKit =
         P2pKit.create {
             appId = AppId(APP_ID)
             deviceName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "FREElink test device"
-            if (trustedFingerprint != null) {
+            if (trustedFingerprints.isNotEmpty()) {
                 security {
                     mode = SecurityMode.AuthenticatedV2(
-                        authorization = PeerAuthorizationPolicy.PinnedOnly(setOf(trustedFingerprint))
+                        authorization = PeerAuthorizationPolicy.PinnedOnly(trustedFingerprints)
                     )
                 }
             }
             transports { lan(this@MainActivity.applicationContext) }
         }
 
-    private suspend fun buildKitOffMain(trustedFingerprint: PeerFingerprint?): P2pKit =
+    private suspend fun buildKitOffMain(trustedFingerprints: Set<PeerFingerprint>): P2pKit =
         withContext(Dispatchers.IO) {
             // P2pKit performs Android Keystore work during create().
-            buildKit(trustedFingerprint)
+            buildKit(trustedFingerprints)
         }
 
     private suspend fun startServices(created: P2pKit) {
@@ -146,10 +146,12 @@ class MainActivity : Activity() {
         statusView.text = "Creating persistent secure identity…"
         appScope.launch {
             try {
-                val savedPin = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
-                    .getString(TRUSTED_FINGERPRINT, null)
-                    ?.let { PeerFingerprint.parseOrNull(it) }
-                val created = buildKitOffMain(savedPin)
+                val savedPins = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                    .getStringSet(TRUSTED_FINGERPRINTS, emptySet())
+                    .orEmpty()
+                    .mapNotNull { PeerFingerprint.parseOrNull(it) }
+                    .toSet()
+                val created = buildKitOffMain(savedPins)
                 kit = created
                 statusView.text = buildString {
                     appendLine("Local peer ID: ${created.localPeerId.value}")
@@ -157,10 +159,10 @@ class MainActivity : Activity() {
                     appendLine("Pairing QR (share through a trusted channel):")
                     appendLine(created.localPairingQr ?: "Unavailable")
                     appendLine(
-                        if (savedPin == null) {
-                            "No remote peer pinned yet. Unknown peers are rejected."
+                        if (savedPins.isEmpty()) {
+                            "No remote peers pinned yet. Unknown peers are rejected."
                         } else {
-                            "Saved peer fingerprint loaded. Exact pin admission is active."
+                            "Loaded ${savedPins.size} trusted peer fingerprint(s). Other peers are rejected."
                         }
                     )
                     appendLine("Starting LAN transport…")
@@ -193,12 +195,17 @@ class MainActivity : Activity() {
                 val trustedFingerprint = current.parsePeerPairingQr(qr)
                     ?: error("Pairing QR is invalid or belongs to a different app ID.")
 
-                // Persist only after explicit user action and successful QR validation.
-                getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
-                    .putString(TRUSTED_FINGERPRINT, trustedFingerprint.value)
-                    .apply()
+                // Trust is explicit and additive: pairing a new phone must not erase
+                // fingerprints already approved by the user.
+                val existingPins = getSharedPreferences(PREFERENCES, MODE_PRIVATE)
+                    .getStringSet(TRUSTED_FINGERPRINTS, emptySet())
+                    .orEmpty()
+                val trustedFingerprints = existingPins
+                    .mapNotNull { PeerFingerprint.parseOrNull(it) }
+                    .toMutableSet()
+                trustedFingerprints += trustedFingerprint
 
-                statusView.append("\nPeer QR validated. Restarting with exact inbound/outbound pin…")
+                statusView.append("\nPeer QR validated. Restarting with ${trustedFingerprints.size} pinned peer(s)…")
                 current.stop()
                 kit = null
                 activeSession = null
@@ -208,10 +215,14 @@ class MainActivity : Activity() {
                 // RejectUnknown is the default. A per-connect pin authorizes the
                 // outgoing attempt only; PinnedOnly also authorizes this exact
                 // fingerprint when the other device initiates the incoming session.
-                val pairedKit = buildKitOffMain(trustedFingerprint)
+                val pairedKit = buildKitOffMain(trustedFingerprints)
                 kit = pairedKit
                 statusView.append("\nLocal fingerprint after restart: ${pairedKit.localFingerprint}")
                 startServices(pairedKit)
+                // Persist only after the pinned kit has initialized and started.
+                getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                    .putStringSet(TRUSTED_FINGERPRINTS, trustedFingerprints.map { it.value }.toSet())
+                    .apply()
 
                 val peer = withTimeout(20_000) {
                     pairedKit.peers.first { peers -> peers.any { it.id.value == peerId } }
@@ -290,6 +301,6 @@ class MainActivity : Activity() {
     private companion object {
         const val APP_ID = "com.freelink.shared-poc"
         const val PREFERENCES = "freelink_p2pkit_poc"
-        const val TRUSTED_FINGERPRINT = "trusted_fingerprint_v1"
+        const val TRUSTED_FINGERPRINTS = "trusted_fingerprints_v1"
     }
 }
