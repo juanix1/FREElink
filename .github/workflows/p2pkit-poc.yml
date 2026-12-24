@@ -43,3 +43,11 @@ jobs:
 
       - name: Compile isolated P2pKit PoC
         run: gradle --no-daemon --stacktrace -p poc/p2pkit-android :app:assembleDebug
+
+      - name: Upload PoC debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: freelink-p2pkit-rc16-poc-debug
+          path: poc/p2pkit-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
