@@ -104,7 +104,7 @@ class P2pKitSessionBridge(
             ack.validateSession(authenticatedPeerId, localPeerId)
             if (ack.finalRecipientAccepted) {
                 val delivered = withContext(Dispatchers.IO) {
-                    store.acknowledgeOutgoing(ack.messageId)
+                    store.acknowledgeOutgoing(ack.messageId, authenticatedPeerId)
                 }
                 onStatus(
                     if (delivered) {
@@ -121,8 +121,11 @@ class P2pKitSessionBridge(
         }
 
         val envelope = MessageEnvelope.fromJson(raw)
-        require(envelope.visitedDeviceIds.lastOrNull() == authenticatedPeerId) {
-            "Message's immediate hop does not match the authenticated peer"
+        require(envelope.senderId == authenticatedPeerId) {
+            "Direct-message sender does not match the authenticated peer"
+        }
+        require(envelope.visitedDeviceIds == listOf(authenticatedPeerId)) {
+            "Direct-message relay path does not match the authenticated peer"
         }
         require(envelope.recipientId == localPeerId) {
             "This direct-message PoC does not forward messages for another recipient yet"
