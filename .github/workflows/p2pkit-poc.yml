@@ -6,6 +6,7 @@ on:
       - "poc/p2pkit-android/**"
       - "app/src/main/java/com/freelink/app/data/**"
       - "app/src/main/java/com/freelink/app/security/LocalVault.kt"
+      - "app/src/main/java/com/freelink/app/voice/**"
       - ".github/workflows/p2pkit-poc.yml"
   pull_request:
     paths:
