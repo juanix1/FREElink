@@ -163,6 +163,9 @@ class P2pKitSessionBridge(
         }
 
         val envelope = MessageEnvelope.fromJson(raw)
+        require(envelope.visitedDeviceIds.firstOrNull() == envelope.senderId) {
+            "Message route does not begin with its original sender"
+        }
         require(envelope.visitedDeviceIds.lastOrNull() == authenticatedPeerId) {
             "Message's last relay hop does not match the authenticated peer"
         }
@@ -271,6 +274,9 @@ class P2pKitSessionBridge(
         }
         require(stored != null && stored.received) {
             "Final receipt does not match a message stored by this relay"
+        }
+        require(stored.envelope.senderId == ack.routePath.first()) {
+            "Final receipt origin does not match the stored message"
         }
         require(stored.envelope.recipientId == ack.finalRecipientId) {
             "Final receipt recipient does not match the stored message"
