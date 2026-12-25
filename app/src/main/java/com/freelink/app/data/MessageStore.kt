@@ -101,7 +101,20 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     @Synchronized
     fun resetPendingForPeer(peerId: String): Int {
         require(peerId.isNotBlank()) { "Peer ID is required" }
-        return writableDatabase.update(
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.update(
+            "relay_attempts",
+            ContentValues().apply {
+                put("state", RelayAttemptState.RETRY.name)
+                put("next_attempt_at", now)
+                put("last_error", "Authenticated peer session closed")
+                put("updated_at", now)
+            },
+            "peer_id = ? AND state = ?",
+            arrayOf(peerId, RelayAttemptState.WAITING_ACK.name)
+        )
+        return db.update(
             "messages",
             ContentValues().apply { put("state", MessageState.QUEUED.name) },
             "recipient_id = ? AND received = 0 AND state = ?",
