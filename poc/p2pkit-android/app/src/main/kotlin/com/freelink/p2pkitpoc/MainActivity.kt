@@ -319,8 +319,8 @@ class MainActivity : Activity() {
         observerJobs += scope.launch {
             created.incomingSessions.collect { session ->
                 activeSession = session
-                messageBridge?.attach(session)
                 attachVoiceRuntime(session)
+                messageBridge?.attach(session)
                 observeSessionState(session)
                 status.append("\nAuthenticated incoming session from ${session.peer.id.value}.")
             }
