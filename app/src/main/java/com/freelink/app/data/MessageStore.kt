@@ -368,6 +368,12 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         )
 
     @Synchronized
+    fun findMessage(messageId: String): StoredMessage? {
+        require(messageId.isNotBlank()) { "Message ID is required" }
+        return queryMessages("id = ?", arrayOf(messageId), "created_at ASC", 1).firstOrNull()
+    }
+
+    @Synchronized
     fun recentMessages(limit: Int = 100): List<StoredMessage> =
         queryMessages(null, emptyArray(), "created_at DESC", limit).asReversed()
 
