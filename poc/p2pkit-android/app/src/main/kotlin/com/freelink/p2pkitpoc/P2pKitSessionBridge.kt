@@ -38,7 +38,8 @@ class P2pKitSessionBridge(
     private val localPeerId: String,
     parentScope: CoroutineScope,
     private val onIncomingMessage: (MessageEnvelope) -> Unit,
-    private val onStatus: (String) -> Unit
+    private val onStatus: (String) -> Unit,
+    private val onVoiceFrame: (String, ByteArray) -> Unit = { _, _ -> }
 ) : AutoCloseable {
     private val bridgeScope = CoroutineScope(parentScope.coroutineContext + SupervisorJob())
     private val store = MessageStore(context.applicationContext, LocalVault())
@@ -390,8 +391,15 @@ class P2pKitSessionBridge(
                                     (error.message ?: error::class.java.simpleName)
                             )
                         }
-                    } else {
-                        onStatus("Ignored unsupported binary frame from " + peerId + ".")
+                    } else if (incoming is P2pMessage.Binary) {
+                        try {
+                            onVoiceFrame(peerId, incoming.bytes)
+                        } catch (error: Exception) {
+                            onStatus(
+                                "Rejected voice frame from " + peerId + ": " +
+                                    (error.message ?: error::class.java.simpleName)
+                            )
+                        }
                     }
                 }
             }
