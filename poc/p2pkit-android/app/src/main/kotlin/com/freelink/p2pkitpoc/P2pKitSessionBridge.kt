@@ -87,12 +87,15 @@ class P2pKitSessionBridge(
         }
         check(inserted) { "Could not persist outgoing message" }
 
+        withContext(Dispatchers.IO) {
+            store.updateState(envelope.id, MessageState.SENT_TO_PEER)
+        }
         if (registry.sendTo(recipientPeerId, envelope)) {
-            withContext(Dispatchers.IO) {
-                store.updateState(envelope.id, MessageState.SENT_TO_PEER)
-            }
             onStatus("Message " + envelope.id + " saved and queued to the authenticated peer session.")
         } else {
+            withContext(Dispatchers.IO) {
+                store.updateState(envelope.id, MessageState.QUEUED)
+            }
             onStatus("Message " + envelope.id + " saved in the encrypted outbox; recipient is not connected.")
         }
         return envelope
@@ -107,11 +110,15 @@ class P2pKitSessionBridge(
         bridgeScope.launch {
             val pending = withContext(Dispatchers.IO) { store.pendingOutgoing() }
             pending.filter { it.envelope.recipientId == peerId }.forEach { stored ->
+                withContext(Dispatchers.IO) {
+                    store.updateState(stored.envelope.id, MessageState.SENT_TO_PEER)
+                }
                 if (registry.sendTo(peerId, stored.envelope)) {
-                    withContext(Dispatchers.IO) {
-                        store.updateState(stored.envelope.id, MessageState.SENT_TO_PEER)
-                    }
                     onStatus("Queued outbox message " + stored.envelope.id + " dispatched after peer reconnect.")
+                } else {
+                    withContext(Dispatchers.IO) {
+                        store.updateState(stored.envelope.id, MessageState.QUEUED)
+                    }
                 }
             }
         }
