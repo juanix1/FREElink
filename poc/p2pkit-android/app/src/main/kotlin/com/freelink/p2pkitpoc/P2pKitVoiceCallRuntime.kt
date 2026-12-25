@@ -18,8 +18,8 @@ import java.io.Closeable
 class P2pKitVoiceCallRuntime(
     session: P2pSession,
     scope: CoroutineScope,
-    private val onCallChanged: (VoiceCallSnapshot) -> Unit,
-    private val onCallError: (String) -> Unit
+    private val onStateChanged: (VoiceCallSnapshot) -> Unit,
+    private val onRuntimeError: (String) -> Unit
 ) : Closeable {
 
     private lateinit var controller: VoiceCallController
@@ -31,7 +31,7 @@ class P2pKitVoiceCallRuntime(
         secureSessionVerified = true,
         onFailure = { message ->
             if (::controller.isInitialized) controller.onTransportFailure(message)
-            else onCallError(message)
+            else onRuntimeError(message)
         }
     )
 
@@ -42,7 +42,7 @@ class P2pKitVoiceCallRuntime(
 
         override fun onAudioError(message: String) {
             if (::controller.isInitialized) controller.onAudioFailure(message)
-            else onCallError(message)
+            else onRuntimeError(message)
         }
     })
 
@@ -52,7 +52,7 @@ class P2pKitVoiceCallRuntime(
             audio = audio,
             listener = object : VoiceCallController.Listener {
                 override fun onCallChanged(snapshot: VoiceCallSnapshot) {
-                    onCallChanged(snapshot)
+                    onStateChanged(snapshot)
                     ringTimeoutJob?.cancel()
                     if (snapshot.state == com.freelink.app.voice.VoiceCallState.OUTGOING_RINGING ||
                         snapshot.state == com.freelink.app.voice.VoiceCallState.INCOMING_RINGING
@@ -74,7 +74,7 @@ class P2pKitVoiceCallRuntime(
                         }
                     }
                 }
-                override fun onCallError(message: String) = onCallError(message)
+                override fun onCallError(message: String) = onRuntimeError(message)
             }
         )
     }
