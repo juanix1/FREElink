@@ -12,7 +12,7 @@ This document is the single release gate for stages 1–9. A checkbox may only b
 | 2 | Nearby discovery | BLE scan/advertise and Wi-Fi Direct discovery code | Implemented in code; device validation pending |
 | 3 | Direct offline text messaging | Wi-Fi Direct + length-prefixed TCP + local SQLite inbox/outbox | Experimental; device validation pending |
 | 4 | Authenticated secure connections | Keystore identity and trust-store primitives; secure-frame codec | Not integrated into live transport |
-| 5 | Multi-hop store-and-forward | Routing policy and durable relay-attempt queue | Not connected to live transport |
+| 5 | Multi-hop store-and-forward | Live P2pKit PoC bridge connects the router, durable queue, authenticated peer sessions, per-hop receipts and reverse-path final receipts | Code integrated; three-phone device validation pending |
 | 6 | Delivery and background reliability | Message IDs, ACK handling, retry schedule and persistence foundations | End-to-end relay/background delivery incomplete |
 | 7 | Voice communication | Audio capture/playback and call/media frame foundations | Not connected to an authenticated call transport |
 | 8 | Performance and physical validation | Unit tests and CI workflow exist | Two-/three-phone, battery and thermal evidence missing |
@@ -43,7 +43,7 @@ This document is the single release gate for stages 1–9. A checkbox may only b
 - [ ] Propagate end-to-end delivery acknowledgements back to the original sender.
 - [ ] Test A→B→C with A and C unable to connect directly; repeat after app/process restart.
 
-**Release blocker:** current relay policy and queue are not wired to the live transport. A routing unit test is not proof of mesh operation.
+**Release blocker:** live relay code is integrated in the isolated P2pKit PoC, but three-phone physical verification, durable reverse-receipt recovery, and production transport integration remain outstanding.
 
 ## Stage 6 — reliability and background behaviour
 
