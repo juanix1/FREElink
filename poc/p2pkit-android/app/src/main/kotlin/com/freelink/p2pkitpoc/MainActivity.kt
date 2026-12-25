@@ -491,7 +491,7 @@ class MainActivity : Activity() {
         voiceRuntimes[peerId] = P2pKitVoiceCallRuntime(
             session = session,
             scope = scope,
-            onCallChanged = { snapshot ->
+            onStateChanged = { snapshot ->
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         status.append("\nVoice call with ${session.peer.name}: ${snapshot.state}" +
@@ -499,7 +499,7 @@ class MainActivity : Activity() {
                     }
                 }
             },
-            onCallError = { message ->
+            onRuntimeError = { message ->
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) status.append("\nVoice call error: $message")
                 }
