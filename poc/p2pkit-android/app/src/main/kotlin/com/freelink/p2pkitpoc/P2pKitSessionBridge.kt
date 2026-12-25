@@ -73,6 +73,7 @@ class P2pKitSessionBridge(
         worker.start()
         onStatus("Authenticated session registered for " + peerId + ".")
         dispatchPendingFor(peerId)
+        dispatchPendingFinalReceiptsFor(peerId)
         bridgeScope.launch(Dispatchers.IO) { scheduleQueuedRelays() }
     }
 
@@ -119,6 +120,27 @@ class P2pKitSessionBridge(
                     withContext(Dispatchers.IO) {
                         store.updateState(stored.envelope.id, MessageState.QUEUED)
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Replays persisted reverse-path final receipts when the previous hop reconnects.
+     * Replays are intentionally idempotent: the origin validates the message ID and recipient.
+     */
+    private fun dispatchPendingFinalReceiptsFor(peerId: String) {
+        bridgeScope.launch(Dispatchers.IO) {
+            val receipts = store.pendingFinalReceipts(peerId)
+            receipts.forEach { raw ->
+                val ack = runCatching { P2pKitHopAck.fromJson(raw) }.getOrNull()
+                if (ack == null) {
+                    onStatus("Skipped an invalid persisted final receipt for " + peerId + ".")
+                    return@forEach
+                }
+                val sent = workers[peerId]?.sendControl(ack) ?: false
+                if (sent) {
+                    onStatus("Replayed persisted final-recipient receipt " + ack.messageId + " to " + peerId + ".")
                 }
             }
         }
@@ -288,10 +310,19 @@ class P2pKitSessionBridge(
             toPeerId = previousPeerId,
             receivedAtMillis = System.currentTimeMillis()
         )
+        val persisted = withContext(Dispatchers.IO) {
+            store.persistFinalReceipt(
+                messageId = ack.messageId,
+                previousPeerId = previousPeerId,
+                receiptJson = forwarded.toJson(),
+                expiresAtMillis = stored.envelope.expiresAtMillis
+            )
+        }
+        require(persisted) { "Could not persist reverse-path final receipt" }
         val sent = workers[previousPeerId]?.sendControl(forwarded) ?: false
         onStatus(
-            if (sent) "Forwarded final-recipient receipt for " + ack.messageId + " toward its origin."
-            else "Final receipt for " + ack.messageId + " is waiting for previous hop " + previousPeerId + "."
+            if (sent) "Forwarded and persisted final-recipient receipt for " + ack.messageId + "."
+            else "Final receipt for " + ack.messageId + " is safely queued for previous hop " + previousPeerId + "."
         )
     }
 
