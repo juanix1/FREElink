@@ -131,9 +131,10 @@ class VoiceCallController(
     fun acceptIncoming(): Boolean {
         checkReady()
         if (snapshot.state != VoiceCallState.INCOMING_RINGING) return false
+        if (!startAudio()) return false
         return try {
             transport.sendControl(VoiceCallControlFrame(VoiceCallControlFrame.Type.ACCEPT, requireNotNull(snapshot.callId)))
-            startAudio()
+            true
         } catch (error: Exception) {
             fail(error.message ?: "Could not accept call")
             false
@@ -215,6 +216,14 @@ class VoiceCallController(
             update(snapshot.copy(state = VoiceCallState.CONNECTED, isMuted = false, error = null))
             true
         } catch (error: Exception) {
+            val terminalType = if (snapshot.state == VoiceCallState.INCOMING_RINGING) {
+                VoiceCallControlFrame.Type.REJECT
+            } else {
+                VoiceCallControlFrame.Type.HANG_UP
+            }
+            snapshot.callId?.let { callId ->
+                runCatching { transport.sendControl(VoiceCallControlFrame(terminalType, callId)) }
+            }
             fail(error.message ?: "Could not start microphone and speaker")
             false
         }
