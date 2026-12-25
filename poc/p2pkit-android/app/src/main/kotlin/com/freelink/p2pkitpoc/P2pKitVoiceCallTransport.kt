@@ -47,7 +47,7 @@ class P2pKitVoiceCallTransport(
         try {
             while (isActive && !closed.get()) {
                 val urgent = controlQueue.tryReceive().getOrNull()
-                val next = urgent ?: select {
+                val next = urgent ?: select<ByteArray?> {
                     controlQueue.onReceiveCatching { it.getOrNull() }
                     mediaQueue.onReceiveCatching { it.getOrNull() }
                 }
