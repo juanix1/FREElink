@@ -23,7 +23,7 @@ class P2pKitVoiceCallRuntime(
 ) : Closeable {
 
     private lateinit var controller: VoiceCallController
-    private var ringTimeoutJob: Job? = null
+    @Volatile private var ringTimeoutJob: Job? = null
 
     private val transport = P2pKitVoiceCallTransport(
         session = session,
@@ -69,7 +69,7 @@ class P2pKitVoiceCallRuntime(
                                 } else {
                                     controller.rejectIncoming()
                                 }
-                                onCallError("Call timed out because nobody answered.")
+                                onRuntimeError("Call timed out because nobody answered.")
                             }
                         }
                     }
