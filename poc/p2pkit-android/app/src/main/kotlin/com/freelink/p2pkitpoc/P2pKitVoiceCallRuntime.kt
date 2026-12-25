@@ -5,6 +5,9 @@ import com.freelink.app.voice.VoiceCallController
 import com.freelink.app.voice.VoiceCallSnapshot
 import dev.p2pkit.core.P2pSession
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.Closeable
 
 /**
@@ -20,6 +23,7 @@ class P2pKitVoiceCallRuntime(
 ) : Closeable {
 
     private lateinit var controller: VoiceCallController
+    private var ringTimeoutJob: Job? = null
 
     private val transport = P2pKitVoiceCallTransport(
         session = session,
@@ -47,7 +51,29 @@ class P2pKitVoiceCallRuntime(
             transport = transport,
             audio = audio,
             listener = object : VoiceCallController.Listener {
-                override fun onCallChanged(snapshot: VoiceCallSnapshot) = onCallChanged(snapshot)
+                override fun onCallChanged(snapshot: VoiceCallSnapshot) {
+                    onCallChanged(snapshot)
+                    ringTimeoutJob?.cancel()
+                    if (snapshot.state == com.freelink.app.voice.VoiceCallState.OUTGOING_RINGING ||
+                        snapshot.state == com.freelink.app.voice.VoiceCallState.INCOMING_RINGING
+                    ) {
+                        val ringingCallId = snapshot.callId
+                        ringTimeoutJob = scope.launch {
+                            delay(CALL_RING_TIMEOUT_MILLIS)
+                            val current = controller.currentCall()
+                            if (current.callId == ringingCallId &&
+                                current.state == snapshot.state
+                            ) {
+                                if (current.state == com.freelink.app.voice.VoiceCallState.OUTGOING_RINGING) {
+                                    controller.cancelOutgoing()
+                                } else {
+                                    controller.rejectIncoming()
+                                }
+                                onCallError("Call timed out because nobody answered.")
+                            }
+                        }
+                    }
+                }
                 override fun onCallError(message: String) = onCallError(message)
             }
         )
@@ -67,7 +93,12 @@ class P2pKitVoiceCallRuntime(
     private val transportPeerId: String = session.peer.id.value
 
     override fun close() {
+        ringTimeoutJob?.cancel()
         controller.close()
         transport.close()
+    }
+
+    private companion object {
+        const val CALL_RING_TIMEOUT_MILLIS = 30_000L
     }
 }
