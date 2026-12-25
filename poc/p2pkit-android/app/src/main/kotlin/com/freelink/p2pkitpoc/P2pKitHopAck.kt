@@ -79,6 +79,9 @@ data class P2pKitHopAck(
         private const val MAX_PEER_ID_LENGTH = 128
         private const val MAX_ROUTE_LENGTH = 7
 
+        private fun validId(value: String, maxLength: Int): Boolean =
+            value.isNotBlank() && value.length <= maxLength && !value.any { it.isISOControl() }
+
         fun fromJson(json: String): P2pKitHopAck {
             val value = JSONObject(json)
             require(value.getString("type") == TYPE) { "Unsupported control frame" }
