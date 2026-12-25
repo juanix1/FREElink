@@ -23,7 +23,7 @@ The P2pKit adapter sends control frames through a bounded reliable queue and med
 
 - No multi-hop voice relay. Messages can be stored and forwarded, but real-time microphone frames are not yet routed across intermediate phones.
 - No background incoming-call notification or Android foreground-call service.
-- No ringing timeout, call recovery after session loss, adaptive bitrate, Opus codec, jitter buffer or network-quality controls yet.
+- No call recovery after session loss, adaptive bitrate, Opus codec, jitter buffer or network-quality controls yet. Calls that are not answered time out after 30 seconds.
 - No physical two-phone audio test has been completed.
 - The PoC's manual-IP/Wi-Fi Direct setup remains a test harness; this is not yet integrated into the production FREElink app UI or release build.
 - The current PCM16 format uses approximately 256 kbit/s before transport overhead.
