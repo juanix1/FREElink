@@ -20,8 +20,9 @@ class VoiceCallControllerTest {
         var starts = 0
         var stops = 0
         var closes = 0
+        var failStart = false
         val played = mutableListOf<ByteArray>()
-        override fun start() { starts++ }
+        override fun start() { starts++; if (failStart) error("audio unavailable") }
         override fun stop() { stops++ }
         override fun playFrame(pcm16Mono16Khz: ByteArray): Boolean {
             played += pcm16Mono16Khz.copyOf()
@@ -113,6 +114,18 @@ class VoiceCallControllerTest {
         }
         assertFalse(controller.onRemoteControl("peer-a", VoiceCallControlFrame(VoiceCallControlFrame.Type.INVITE, "call-789")))
         assertEquals(VoiceCallState.IDLE, controller.currentCall().state)
+    }
+
+
+    @Test
+    fun binaryInviteIsDecodedAndAudioFailureRejectsCall() {
+        val (controller, transport, audio) = controller()
+        audio.failStart = true
+        val invite = VoiceCallControlFrame(VoiceCallControlFrame.Type.INVITE, "call-audio-fail")
+        assertTrue(controller.onRemoteFrame("peer-a", invite.encode()))
+        assertFalse(controller.acceptIncoming())
+        assertEquals(VoiceCallControlFrame.Type.REJECT, transport.controls.last().type)
+        assertEquals(VoiceCallState.FAILED, controller.currentCall().state)
     }
 
     @Test
