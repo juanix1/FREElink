@@ -21,6 +21,10 @@ transport.
   P2pKit session.
 - An authenticated final-recipient receipt sent only after the receiver's
   SQLite insert completes; duplicate message IDs are acknowledged again.
+- Live store-and-forward routing through multiple authenticated sessions,
+  with per-hop acceptance receipts and reverse-path final-recipient receipts.
+- A maintenance loop that re-evaluates stored messages when another peer joins
+  and retries relay attempts after bounded acknowledgement timeouts.
 
 The app starts P2pKit's TCP data transport but does not start P2pKit mDNS
 advertising/discovery. Android Wi-Fi Direct discovers and joins the group;
@@ -29,10 +33,10 @@ addresses, and `createManualPeer(host, port, expectedFingerprint)` registers
 the remote endpoint. This tests whether the LAN TCP transport can use the
 Wi-Fi Direct interface without relying on multicast discovery.
 
-## Two-phone procedure (physical test still pending)
+## Two-phone direct-message procedure (physical test still pending)
 
 Both phones need Wi-Fi Direct support and this PoC installed. Use the same app
-ID: `com.freelink.shared-poc`.
+ID: `com.freelink.p2pkitpoc`.
 
 1. On phone A, tap **Create Wi-Fi Direct group (host)**.
 2. On phone B, tap **Discover Wi-Fi Direct peers**, copy phone A's device MAC
@@ -52,6 +56,19 @@ ID: `com.freelink.shared-poc`.
    encrypted outbox, the receiver should see it in the encrypted inbox, and
    the sender should receive a final-recipient receipt after the receiver's
    database commit. A local `send()` success alone is not delivery evidence.
+
+## Three-phone relay procedure (physical test still pending)
+
+1. Pair and connect phones A and B using the procedure above.
+2. Pair and connect phones B and C using the same trusted-fingerprint process.
+3. Ensure A and C cannot establish a direct session with one another.
+4. Send a message from A addressed to C.
+5. Verify B stores the message and sends only a next-hop acceptance receipt to A.
+6. Verify B forwards the message to C over its separate authenticated session.
+7. Verify C stores the message and returns a final-recipient receipt through B to A.
+8. Confirm A marks the message delivered only after the final receipt returns.
+9. Repeat with B temporarily disconnected from C, then reconnect C and verify
+   the stored relay attempt is retried without duplicate final delivery.
 
 The app requests `NEARBY_WIFI_DEVICES` on Android 13+ or
 `ACCESS_FINE_LOCATION` on earlier Android versions because the OS requires
@@ -78,12 +95,11 @@ device test or a security audit.
   Wi-Fi Direct on Android 8+.
 - Pairing, reconnect, identity persistence across process restarts, and
   actual message exchange on two phones.
-- Multi-hop A→B→C forwarding through the production `StoreAndForwardRouter`
-  and `RelayDispatchCoordinator`; the current bridge is direct-message only.
-- Active-session ACK timeout/retransmission. Unacknowledged direct sends are
-  returned to the outbox when the session closes and retried after reconnect.
-- Durable relay retry/next-hop acknowledgements, reverse-path final receipts,
-  background delivery, and voice transport.
+- Three-phone A→B→C forwarding with A and C unable to connect directly.
+- Reverse-path final-receipt forwarding when a previous-hop session is absent;
+  receipts currently forward only over a live authenticated session.
+- Durable replay of final receipts after process death or disconnection.
+- Background delivery, Android foreground-service policy, and voice transport.
 
 If the built-in LAN transport cannot use the Wi-Fi Direct route, the next
 fallback is a dedicated P2pKit `DataTransport` adapter over FREElink's
