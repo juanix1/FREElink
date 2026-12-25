@@ -10,6 +10,8 @@ on:
   pull_request:
     paths:
       - "poc/p2pkit-android/**"
+      - "app/src/main/java/com/freelink/app/data/**"
+      - "app/src/main/java/com/freelink/app/security/LocalVault.kt"
       - ".github/workflows/p2pkit-poc.yml"
   workflow_dispatch:
 
