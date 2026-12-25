@@ -14,7 +14,7 @@ This document is the single release gate for stages 1–9. A checkbox may only b
 | 4 | Authenticated secure connections | Keystore identity and trust-store primitives; secure-frame codec | Not integrated into live transport |
 | 5 | Multi-hop store-and-forward | Live P2pKit PoC bridge connects the router, durable queue, authenticated peer sessions, per-hop receipts and reverse-path final receipts | Code integrated; three-phone device validation pending |
 | 6 | Delivery and background reliability | Message IDs, ACK handling, retry schedule and persistence foundations | End-to-end relay/background delivery incomplete |
-| 7 | Voice communication | Audio capture/playback and call/media frame foundations | Not connected to an authenticated call transport |
+| 7 | Voice communication | Direct one-to-one call controller, P2pKit encrypted binary control/media transport and PCM audio engine in the isolated PoC | Code integrated; two-phone audio validation, production integration and multi-hop voice pending |
 | 8 | Performance and physical validation | Unit tests and CI workflow exist | Two-/three-phone, battery and thermal evidence missing |
 | 9 | Release-ready Android app | Release build, security, privacy, compatibility, device and regression gates | Blocked by stages 4–8 |
 
@@ -57,14 +57,17 @@ This document is the single release gate for stages 1–9. A checkbox may only b
 
 ## Stage 7 — voice calls
 
-- [ ] Complete call invitation, accept/reject, busy, timeout, hang-up and reconnect signalling.
-- [ ] Carry audio only over the authenticated encrypted session.
-- [ ] Add jitter buffering, packet-loss handling, congestion control and audio focus management.
-- [ ] Test microphone permission denial and revoke-during-call behaviour.
-- [ ] Test echo, latency, packet loss, Bluetooth headsets, speaker routing, battery and thermal load.
-- [ ] Define whether calls are direct-only or relay-capable; do not imply multi-hop voice until tested.
+The isolated P2pKit PoC now includes direct one-to-one call invitation, accept/reject, busy, cancel, hang-up, 30-second ringing timeout, mute/unmute, PCM capture/playback, sequence validation and a bounded encrypted binary media queue.
 
-**Release blocker:** audio primitives and frame codecs are not a working end-to-end calling feature.
+- [ ] Run the documented two-phone call test in docs/VOICE_CALL_IMPLEMENTATION.md.
+- [ ] Test microphone permission denial and permission revocation during a call.
+- [ ] Add call recovery after session loss and background incoming-call notifications/foreground-service handling.
+- [ ] Add jitter buffering, packet-loss handling, congestion control, Opus or another efficient codec, and audio-focus management.
+- [ ] Test echo, latency, packet loss, Bluetooth headsets, speaker routing, battery and thermal load.
+- [ ] Integrate the secure call runtime into the production FREElink app rather than only the isolated PoC.
+- [ ] Implement and test end-to-end encrypted real-time media forwarding across multiple mesh hops before claiming multi-hop voice.
+
+**Release blocker:** direct call code is integrated in the isolated PoC, but physical two-phone audio validation, production-app integration, call recovery/background behaviour and multi-hop voice remain incomplete.
 
 ## Stage 8 — physical device and performance validation
 

@@ -5,7 +5,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
-import android.os.Build
 import java.io.Closeable
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
@@ -23,7 +22,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class VoiceAudioEngine(
     private val listener: Listener
-) : Closeable {
+) : VoiceAudioSession {
     interface Listener {
         fun onCapturedFrame(pcm16Mono16Khz: ByteArray)
         fun onAudioError(message: String)
@@ -39,7 +38,7 @@ class VoiceAudioEngine(
     @Volatile private var player: AudioTrack? = null
 
     @Synchronized
-    fun start() {
+    override fun start() {
         check(!closed.get()) { "Audio engine is closed" }
         if (!running.compareAndSet(false, true)) return
         val sessionGeneration = generation.incrementAndGet()
@@ -104,11 +103,12 @@ class VoiceAudioEngine(
             generation.incrementAndGet()
             releaseAudio()
             listener.onAudioError(error.message ?: "Could not start voice audio")
+            throw error
         }
     }
 
     /** Enqueues exactly one 20 ms PCM frame; excess queued frames are dropped to bound latency. */
-    fun playFrame(pcm16Mono16Khz: ByteArray): Boolean {
+    override fun playFrame(pcm16Mono16Khz: ByteArray): Boolean {
         if (!running.get() || closed.get() || pcm16Mono16Khz.size != FRAME_BYTES) return false
         val copy = pcm16Mono16Khz.copyOf()
         if (playbackQueue.offer(copy)) return true
@@ -163,7 +163,7 @@ class VoiceAudioEngine(
         running.get() && !closed.get() && generation.get() == sessionGeneration
 
     @Synchronized
-    fun stop() {
+    override fun stop() {
         if (!running.compareAndSet(true, false)) return
         generation.incrementAndGet()
         playbackQueue.clear()

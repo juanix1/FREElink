@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private var kit: P2pKit? = null
     private var activeSession: P2pSession? = null
     private var messageBridge: P2pKitSessionBridge? = null
+    private val voiceRuntimes = mutableMapOf<String, P2pKitVoiceCallRuntime>()
     private var wifiP2p: WifiP2pManager? = null
     private var channel: WifiP2pManager.Channel? = null
     private var receiverRegistered = false
@@ -126,6 +127,12 @@ class MainActivity : Activity() {
             addView(message, matchWidth())
             addButton("Send test message") { sendMessage() }
             addButton("Show saved inbox/outbox") { showSavedMessages() }
+            addButton("Call connected peer") { startVoiceCall() }
+            addButton("Accept incoming call") { acceptVoiceCall() }
+            addButton("Reject incoming call") { rejectVoiceCall() }
+            addButton("Cancel outgoing call") { cancelVoiceCall() }
+            addButton("Hang up") { hangUpVoiceCall() }
+            addButton("Mute / unmute") { toggleVoiceMute() }
         }
         setContentView(ScrollView(this).apply { addView(layout) })
         initializeWifiDirect()
@@ -177,6 +184,15 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun withAudioPermission(action: () -> Unit) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            action()
+        } else {
+            pendingPermissionAction = action
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PERMISSION_REQUEST)
+        }
+    }
+
     @Deprecated("Android permission callback retained for API 26+ compatibility.")
     override fun onRequestPermissionsResult(
         requestCode: Int,
@@ -189,7 +205,7 @@ class MainActivity : Activity() {
         pendingPermissionAction = null
         if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
             action?.invoke()
-        } else status.append("\nWi-Fi Direct permission denied.")
+        } else status.append("\nPermission denied. Allow the requested permission and try again.")
     }
 
     @SuppressLint("MissingPermission")
@@ -294,11 +310,16 @@ class MainActivity : Activity() {
             onIncomingMessage = { envelope ->
                 status.append("\nInbox: " + envelope.payload)
             },
-            onStatus = { line -> status.append("\n" + line) }
+            onStatus = { line -> status.append("\n" + line) },
+            onVoiceFrame = { peerId, bytes ->
+                val accepted = voiceRuntimes[peerId]?.onIncomingBinaryFrame(peerId, bytes) ?: false
+                if (!accepted) status.append("\nIgnored voice frame from $peerId (no active matching call).")
+            }
         )
         observerJobs += scope.launch {
             created.incomingSessions.collect { session ->
                 activeSession = session
+                attachVoiceRuntime(session)
                 messageBridge?.attach(session)
                 observeSessionState(session)
                 status.append("\nAuthenticated incoming session from ${session.peer.id.value}.")
@@ -388,6 +409,8 @@ class MainActivity : Activity() {
 
                 messageBridge?.close()
                 messageBridge = null
+                voiceRuntimes.values.toList().forEach { it.close() }
+                voiceRuntimes.clear()
                 current.stop()
                 kit = null
                 activeSession = null
@@ -439,6 +462,7 @@ class MainActivity : Activity() {
                 val session = current.connect(peer, fingerprint)
                 activeSession = session
                 messageBridge?.attach(session)
+                attachVoiceRuntime(session)
                 observeSessionState(session)
                 status.append("\nAuthenticated manual-IP session connected to ${session.peer.id.value}.")
             } catch (cancelled: CancellationException) {
@@ -455,9 +479,77 @@ class MainActivity : Activity() {
             session.state.collect { state ->
                 if (state == ConnectionState.Closed || state == ConnectionState.Failed) {
                     if (activeSession === session) activeSession = null
+                    voiceRuntimes.remove(session.peer.id.value)?.close()
                 }
             }
         }
+    }
+
+    private fun attachVoiceRuntime(session: P2pSession) {
+        val peerId = session.peer.id.value
+        voiceRuntimes.remove(peerId)?.close()
+        voiceRuntimes[peerId] = P2pKitVoiceCallRuntime(
+            session = session,
+            scope = scope,
+            onStateChanged = { snapshot ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        status.append("\nVoice call with ${session.peer.name}: ${snapshot.state}" +
+                            (if (snapshot.isMuted) " (muted)" else ""))
+                    }
+                }
+            },
+            onRuntimeError = { message ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) status.append("\nVoice call error: $message")
+                }
+            }
+        )
+        status.append("\nVoice-call channel prepared for authenticated peer $peerId.")
+    }
+
+    private fun activeVoiceRuntime(): P2pKitVoiceCallRuntime? {
+        val session = activeSession ?: run {
+            status.append("\nConnect to a trusted peer before starting a call.")
+            return null
+        }
+        return voiceRuntimes[session.peer.id.value] ?: run {
+            status.append("\nVoice-call channel is not ready for this peer.")
+            null
+        }
+    }
+
+    private fun startVoiceCall() = withAudioPermission {
+        val runtime = activeVoiceRuntime() ?: return@withAudioPermission
+        try {
+            val callId = runtime.call()
+            status.append("\nCalling peer. Call ID=$callId")
+        } catch (error: Exception) {
+            status.append("\nCould not start call: ${error.message ?: error::class.java.simpleName}")
+        }
+    }
+
+    private fun acceptVoiceCall() = withAudioPermission {
+        val runtime = activeVoiceRuntime() ?: return@withAudioPermission
+        if (!runtime.accept()) status.append("\nNo incoming call is waiting to be accepted.")
+    }
+
+    private fun rejectVoiceCall() {
+        if (activeVoiceRuntime()?.reject() != true) status.append("\nNo incoming call to reject.")
+    }
+
+    private fun cancelVoiceCall() {
+        if (activeVoiceRuntime()?.cancel() != true) status.append("\nNo outgoing call to cancel.")
+    }
+
+    private fun hangUpVoiceCall() {
+        if (activeVoiceRuntime()?.hangUp() != true) status.append("\nNo active call to hang up.")
+    }
+
+    private fun toggleVoiceMute() {
+        val runtime = activeVoiceRuntime() ?: return
+        val nextMuted = !runtime.currentCall().isMuted
+        if (runtime.mute(nextMuted)) status.append("\nMicrophone ${if (nextMuted) "muted" else "unmuted"}.")
     }
 
     private fun sendMessage() {
@@ -512,6 +604,8 @@ class MainActivity : Activity() {
         val current = kit
         messageBridge?.close()
         messageBridge = null
+        voiceRuntimes.values.toList().forEach { it.close() }
+        voiceRuntimes.clear()
         observerJobs.forEach { it.cancel() }
         if (receiverRegistered) {
             try { unregisterReceiver(receiver) } catch (_: IllegalArgumentException) { }

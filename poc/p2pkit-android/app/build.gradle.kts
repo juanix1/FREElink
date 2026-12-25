@@ -16,7 +16,11 @@ val copyProductionMessageSources = tasks.register<Copy>("copyProductionMessageSo
             "com/freelink/app/data/RelayRoutingPolicy.kt",
             "com/freelink/app/data/StoreAndForwardRouter.kt",
             "com/freelink/app/data/RelayDispatchCoordinator.kt",
-            "com/freelink/app/security/LocalVault.kt"
+            "com/freelink/app/security/LocalVault.kt",
+            "com/freelink/app/voice/VoiceCallControlFrame.kt",
+            "com/freelink/app/voice/VoiceMediaFrame.kt",
+            "com/freelink/app/voice/VoiceCallController.kt",
+            "com/freelink/app/voice/VoiceAudioEngine.kt"
         )
     }
     into(layout.buildDirectory.dir("generated/freelinkProductionSources"))
