@@ -1,6 +1,8 @@
 package com.freelink.p2pkitpoc
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -12,29 +14,83 @@ class P2pKitHopAckTest {
             fromPeerId = "peer-b",
             toPeerId = "peer-a",
             finalRecipientAccepted = true,
-            receivedAtMillis = System.currentTimeMillis()
+            receivedAtMillis = 100L,
+            routePath = listOf("peer-a", "peer-b"),
+            finalRecipientId = "peer-b"
         )
 
         assertEquals(ack, P2pKitHopAck.fromJson(ack.toJson()))
     }
 
     @Test
-    fun receiptMustMatchAuthenticatedPeerAndLocalDevice() {
-        val ack = P2pKitHopAck(
-            messageId = "message-123",
-            fromPeerId = "peer-b",
-            toPeerId = "peer-a",
+    fun finalReceiptCanTravelBackOneAuthenticatedHopAtATime() {
+        val atRelay = P2pKitHopAck(
+            messageId = "message-1",
+            fromPeerId = "phone-c",
+            toPeerId = "phone-b",
             finalRecipientAccepted = true,
-            receivedAtMillis = System.currentTimeMillis()
+            receivedAtMillis = 100L,
+            routePath = listOf("phone-a", "phone-b", "phone-c"),
+            finalRecipientId = "phone-c"
+        )
+
+        assertEquals(1, atRelay.validateReverseRoute("phone-c", "phone-b"))
+
+        val forwarded = atRelay.copy(
+            fromPeerId = "phone-b",
+            toPeerId = "phone-a",
+            receivedAtMillis = 200L
+        )
+        assertEquals(0, forwarded.validateReverseRoute("phone-b", "phone-a"))
+        assertEquals("phone-c", forwarded.finalRecipientId)
+    }
+
+    @Test
+    fun hopReceiptDoesNotClaimFinalDelivery() {
+        val ack = P2pKitHopAck(
+            messageId = "message-3",
+            fromPeerId = "phone-b",
+            toPeerId = "phone-a",
+            finalRecipientAccepted = false,
+            receivedAtMillis = 400L,
+            routePath = listOf("phone-a", "phone-b")
+        )
+
+        assertNull(ack.finalRecipientId)
+        assertFalse(ack.finalRecipientAccepted)
+        assertEquals(0, ack.validateReverseRoute("phone-b", "phone-a"))
+    }
+
+    @Test
+    fun rejectsReceiptFromPeerThatIsNotNextDownstreamHop() {
+        val ack = P2pKitHopAck(
+            messageId = "message-4",
+            fromPeerId = "phone-c",
+            toPeerId = "phone-b",
+            finalRecipientAccepted = true,
+            receivedAtMillis = 500L,
+            routePath = listOf("phone-a", "phone-b", "phone-c"),
+            finalRecipientId = "phone-c"
         )
 
         assertThrows(IllegalArgumentException::class.java) {
-            ack.validateSession("attacker", "peer-a")
+            ack.validateReverseRoute("unrelated-phone", "phone-b")
         }
+    }
+
+    @Test
+    fun rejectsFinalRecipientThatDoesNotMatchRouteEnd() {
         assertThrows(IllegalArgumentException::class.java) {
-            ack.validateSession("peer-b", "another-device")
+            P2pKitHopAck(
+                messageId = "message-5",
+                fromPeerId = "phone-c",
+                toPeerId = "phone-b",
+                finalRecipientAccepted = true,
+                receivedAtMillis = 600L,
+                routePath = listOf("phone-a", "phone-b", "phone-c"),
+                finalRecipientId = "phone-d"
+            )
         }
-        ack.validateSession("peer-b", "peer-a")
     }
 
     @Test
@@ -44,9 +100,10 @@ class P2pKitHopAckTest {
             fromPeerId = "peer-b",
             toPeerId = "peer-a",
             finalRecipientAccepted = false,
-            receivedAtMillis = System.currentTimeMillis()
+            receivedAtMillis = 100L,
+            routePath = listOf("peer-a", "peer-b")
         )
-        val changed = ack.toJson().replace("\"v\":1", "\"v\":9")
+        val changed = ack.toJson().replace("\"v\":2", "\"v\":9")
 
         assertThrows(IllegalArgumentException::class.java) {
             P2pKitHopAck.fromJson(changed)

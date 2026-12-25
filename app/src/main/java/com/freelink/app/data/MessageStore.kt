@@ -17,6 +17,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     override fun onCreate(db: SQLiteDatabase) {
         createMessagesTable(db)
         createRelayAttemptsTable(db)
+        createFinalReceiptsTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -25,6 +26,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         if (oldVersion in 2..3) {
             db.execSQL("ALTER TABLE relay_attempts ADD COLUMN forwarded_route_path TEXT NOT NULL DEFAULT '[]'")
         }
+        if (oldVersion < 5) createFinalReceiptsTable(db)
     }
 
     private fun createMessagesTable(db: SQLiteDatabase) {
@@ -68,6 +70,71 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         db.execSQL("CREATE INDEX IF NOT EXISTS relay_attempts_due ON relay_attempts(state, next_attempt_at)")
     }
 
+    private fun createFinalReceiptsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS pending_final_receipts (
+                message_id TEXT NOT NULL,
+                peer_id TEXT NOT NULL,
+                receipt_json TEXT NOT NULL,
+                expires_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY(message_id, peer_id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS pending_final_receipts_peer ON pending_final_receipts(peer_id, expires_at)")
+    }
+
+    /**
+     * Persist a final-recipient receipt before attempting reverse-path delivery.
+     * The receipt is retained until message expiry so reconnects can safely replay it;
+     * origin-side processing is idempotent by message ID.
+     */
+    @Synchronized
+    fun persistFinalReceipt(
+        messageId: String,
+        previousPeerId: String,
+        receiptJson: String,
+        expiresAtMillis: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        require(messageId.isNotBlank() && previousPeerId.isNotBlank()) { "Receipt identity is required" }
+        require(receiptJson.isNotBlank() && receiptJson.length <= 16_384) { "Invalid receipt payload" }
+        require(expiresAtMillis > nowMillis) { "Receipt is already expired" }
+        val values = ContentValues().apply {
+            put("message_id", messageId)
+            put("peer_id", previousPeerId)
+            put("receipt_json", receiptJson)
+            put("expires_at", expiresAtMillis)
+            put("updated_at", nowMillis)
+        }
+        return writableDatabase.insertWithOnConflict(
+            "pending_final_receipts", null, values, SQLiteDatabase.CONFLICT_REPLACE
+        ) != -1L
+    }
+
+    @Synchronized
+    fun pendingFinalReceipts(
+        peerId: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        limit: Int = 100
+    ): List<String> {
+        require(peerId.isNotBlank()) { "Peer ID is required" }
+        val receipts = mutableListOf<String>()
+        readableDatabase.query(
+            "pending_final_receipts",
+            arrayOf("receipt_json"),
+            "peer_id = ? AND expires_at > ?",
+            arrayOf(peerId, nowMillis.toString()),
+            null, null, "updated_at ASC",
+            limit.coerceIn(1, 500).toString()
+        ).use { cursor ->
+            while (cursor.moveToNext()) receipts += cursor.getString(0)
+        }
+        return receipts
+    }
+
     @Synchronized
     fun insert(envelope: MessageEnvelope, state: MessageState, received: Boolean): Boolean {
         val values = ContentValues().apply {
@@ -101,7 +168,20 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     @Synchronized
     fun resetPendingForPeer(peerId: String): Int {
         require(peerId.isNotBlank()) { "Peer ID is required" }
-        return writableDatabase.update(
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.update(
+            "relay_attempts",
+            ContentValues().apply {
+                put("state", RelayAttemptState.RETRY.name)
+                put("next_attempt_at", now)
+                put("last_error", "Authenticated peer session closed")
+                put("updated_at", now)
+            },
+            "peer_id = ? AND state = ?",
+            arrayOf(peerId, RelayAttemptState.WAITING_ACK.name)
+        )
+        return db.update(
             "messages",
             ContentValues().apply { put("state", MessageState.QUEUED.name) },
             "recipient_id = ? AND received = 0 AND state = ?",
@@ -355,6 +435,12 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
         )
 
     @Synchronized
+    fun findMessage(messageId: String): StoredMessage? {
+        require(messageId.isNotBlank()) { "Message ID is required" }
+        return queryMessages("id = ?", arrayOf(messageId), "created_at ASC", 1).firstOrNull()
+    }
+
+    @Synchronized
     fun recentMessages(limit: Int = 100): List<StoredMessage> =
         queryMessages(null, emptyArray(), "created_at DESC", limit).asReversed()
 
@@ -401,12 +487,14 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
     fun clearAllMessages(): Int {
         val db = writableDatabase
         db.delete("relay_attempts", null, null)
+        db.delete("pending_final_receipts", null, null)
         return db.delete("messages", null, null)
     }
 
     @Synchronized
     fun pruneExpired(nowMillis: Long = System.currentTimeMillis()): Int {
         val db = writableDatabase
+        db.delete("pending_final_receipts", "expires_at <= ?", arrayOf(nowMillis.toString()))
         db.delete(
             "relay_attempts",
             "message_id IN (SELECT id FROM messages WHERE expires_at <= ?)",
@@ -423,7 +511,7 @@ class MessageStore(context: Context, private val vault: LocalVault = LocalVault(
 
     companion object {
         private const val DATABASE_NAME = "freelink_messages.db"
-        private const val DATABASE_VERSION = 4
+        private const val DATABASE_VERSION = 5
         const val RELAY_ACK_TIMEOUT_MILLIS = RelayRetrySchedule.ACK_TIMEOUT_MILLIS
         private const val MAX_RELAY_ATTEMPTS = RelayRetrySchedule.MAX_ATTEMPTS
     }

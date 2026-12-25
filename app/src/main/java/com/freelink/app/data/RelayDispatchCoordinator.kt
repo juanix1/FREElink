@@ -18,6 +18,7 @@ class RelayDispatchCoordinator(
         val stateUpdateFailures: Int
     )
 
+    @Synchronized
     fun dispatchDue(
         nowMillis: Long = System.currentTimeMillis(),
         limit: Int = 100
