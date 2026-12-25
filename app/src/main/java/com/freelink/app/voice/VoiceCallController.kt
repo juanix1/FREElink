@@ -165,6 +165,15 @@ class VoiceCallController(
         return true
     }
 
+    /** Decodes a binary P2pKit call-control or media frame from the authenticated session. */
+    fun onRemoteFrame(authenticatedPeerId: String, encodedFrame: ByteArray): Boolean {
+        return try {
+            onRemoteControl(authenticatedPeerId, VoiceCallControlFrame.decode(encodedFrame))
+        } catch (_: Exception) {
+            onRemoteMedia(authenticatedPeerId, encodedFrame)
+        }
+    }
+
     /** Receives a media frame only from the active authenticated peer and active call. */
     @Synchronized
     fun onRemoteMedia(authenticatedPeerId: String, encodedFrame: ByteArray): Boolean {
