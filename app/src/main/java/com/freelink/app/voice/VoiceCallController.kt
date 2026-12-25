@@ -107,12 +107,21 @@ class VoiceCallController(
         when (frame.type) {
             VoiceCallControlFrame.Type.ACCEPT -> {
                 if (snapshot.state != VoiceCallState.OUTGOING_RINGING) return false
-                startAudio()
+                return startAudio()
             }
             VoiceCallControlFrame.Type.REJECT,
-            VoiceCallControlFrame.Type.CANCEL,
-            VoiceCallControlFrame.Type.HANG_UP,
-            VoiceCallControlFrame.Type.BUSY -> endCall()
+            VoiceCallControlFrame.Type.BUSY -> {
+                if (snapshot.state != VoiceCallState.OUTGOING_RINGING) return false
+                endCall()
+            }
+            VoiceCallControlFrame.Type.CANCEL -> {
+                if (snapshot.state != VoiceCallState.INCOMING_RINGING) return false
+                endCall()
+            }
+            VoiceCallControlFrame.Type.HANG_UP -> {
+                if (snapshot.state != VoiceCallState.CONNECTED) return false
+                endCall()
+            }
             VoiceCallControlFrame.Type.INVITE -> return false
         }
         return true
@@ -125,7 +134,6 @@ class VoiceCallController(
         return try {
             transport.sendControl(VoiceCallControlFrame(VoiceCallControlFrame.Type.ACCEPT, requireNotNull(snapshot.callId)))
             startAudio()
-            true
         } catch (error: Exception) {
             fail(error.message ?: "Could not accept call")
             false
@@ -190,14 +198,16 @@ class VoiceCallController(
         }
     }
 
-    private fun startAudio() {
-        try {
+    private fun startAudio(): Boolean {
+        return try {
             audio.start()
             incomingSequence.reset()
             outgoingSequence.set(0)
             update(snapshot.copy(state = VoiceCallState.CONNECTED, isMuted = false, error = null))
+            true
         } catch (error: Exception) {
             fail(error.message ?: "Could not start microphone and speaker")
+            false
         }
     }
 
