@@ -77,7 +77,7 @@ data class P2pKitHopAck(
         const val VERSION = 2
         private const val MAX_MESSAGE_ID_LENGTH = 64
         private const val MAX_PEER_ID_LENGTH = 128
-        private const val MAX_ROUTE_LENGTH = 6
+        private const val MAX_ROUTE_LENGTH = 7
 
         fun fromJson(json: String): P2pKitHopAck {
             val value = JSONObject(json)
