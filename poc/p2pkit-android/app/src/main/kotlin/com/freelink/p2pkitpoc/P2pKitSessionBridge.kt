@@ -5,6 +5,8 @@ import com.freelink.app.data.MessageEnvelope
 import com.freelink.app.data.MessageState
 import com.freelink.app.data.MessageStore
 import com.freelink.app.data.PeerSessionRegistry
+import com.freelink.app.data.RelayDispatchCoordinator
+import com.freelink.app.data.StoreAndForwardRouter
 import com.freelink.app.data.StoredMessage
 import com.freelink.app.security.LocalVault
 import dev.p2pkit.core.ConnectionState
@@ -17,18 +19,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Connects authenticated P2pKit sessions to FREElink's production message model,
- * encrypted SQLite inbox/outbox, and generation-safe PeerSessionRegistry.
+ * Connects authenticated P2pKit sessions to FREElink's encrypted store-and-forward engine.
  *
- * This PoC bridge handles direct messages only. Multi-hop relay dispatch and
- * durable final receipts across multiple hops remain a separate integration step.
+ * This bridge routes messages only over already-authenticated sessions. A local socket write
+ * is not delivery: next-hop receipts and final-recipient receipts are handled separately.
  */
 class P2pKitSessionBridge(
     context: Context,
@@ -40,8 +43,24 @@ class P2pKitSessionBridge(
     private val bridgeScope = CoroutineScope(parentScope.coroutineContext + SupervisorJob())
     private val store = MessageStore(context.applicationContext, LocalVault())
     private val registry = PeerSessionRegistry()
+    private val router = StoreAndForwardRouter(localPeerId, store)
+    private val relayDispatcher = RelayDispatchCoordinator(router, registry)
     private val workers = ConcurrentHashMap<String, SessionWorker>()
     @Volatile private var closed = false
+
+    private val relayMaintenanceJob: Job = bridgeScope.launch(Dispatchers.IO) {
+        while (isActive) {
+            try {
+                scheduleQueuedRelays()
+                relayDispatcher.dispatchDue()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                onStatus("Relay maintenance deferred: " + (error.message ?: error::class.java.simpleName))
+            }
+            delay(RELAY_MAINTENANCE_INTERVAL_MILLIS)
+        }
+    }
 
     fun attach(session: P2pSession) {
         check(!closed) { "Session bridge is closed" }
@@ -54,6 +73,7 @@ class P2pKitSessionBridge(
         worker.start()
         onStatus("Authenticated session registered for " + peerId + ".")
         dispatchPendingFor(peerId)
+        bridgeScope.launch(Dispatchers.IO) { scheduleQueuedRelays() }
     }
 
     suspend fun sendDirect(recipientPeerId: String, body: String): MessageEnvelope {
@@ -67,15 +87,12 @@ class P2pKitSessionBridge(
         }
         check(inserted) { "Could not persist outgoing message" }
 
-        withContext(Dispatchers.IO) {
-            store.updateState(envelope.id, MessageState.SENT_TO_PEER)
-        }
         if (registry.sendTo(recipientPeerId, envelope)) {
+            withContext(Dispatchers.IO) {
+                store.updateState(envelope.id, MessageState.SENT_TO_PEER)
+            }
             onStatus("Message " + envelope.id + " saved and queued to the authenticated peer session.")
         } else {
-            withContext(Dispatchers.IO) {
-                store.updateState(envelope.id, MessageState.QUEUED)
-            }
             onStatus("Message " + envelope.id + " saved in the encrypted outbox; recipient is not connected.")
         }
         return envelope
@@ -90,75 +107,169 @@ class P2pKitSessionBridge(
         bridgeScope.launch {
             val pending = withContext(Dispatchers.IO) { store.pendingOutgoing() }
             pending.filter { it.envelope.recipientId == peerId }.forEach { stored ->
-                withContext(Dispatchers.IO) {
-                    store.updateState(stored.envelope.id, MessageState.SENT_TO_PEER)
-                }
                 if (registry.sendTo(peerId, stored.envelope)) {
-                    onStatus("Queued outbox message " + stored.envelope.id + " dispatched after peer reconnect.")
-                } else {
                     withContext(Dispatchers.IO) {
-                        store.updateState(stored.envelope.id, MessageState.QUEUED)
+                        store.updateState(stored.envelope.id, MessageState.SENT_TO_PEER)
                     }
+                    onStatus("Queued outbox message " + stored.envelope.id + " dispatched after peer reconnect.")
                 }
             }
         }
     }
 
-    private suspend fun handleIncoming(session: P2pSession, authenticatedPeerId: String, raw: String) {
+    /**
+     * Re-evaluates every durable received message when peers appear and on the maintenance
+     * tick. This allows a relay stored while isolated to resume when its next hop reconnects.
+     */
+    private suspend fun scheduleQueuedRelays() {
+        val peers = registry.connectedPeerIds()
+        if (peers.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            store.queuedForRelay().forEach { stored ->
+                if (stored.envelope.recipientId != localPeerId) {
+                    val ingressPeerId = stored.envelope.visitedDeviceIds.lastOrNull() ?: return@forEach
+                    router.persistForwardingCandidates(
+                        ingressPeerId = ingressPeerId,
+                        connectedPeerIds = peers
+                    )
+                }
+            }
+        }
+        val result = relayDispatcher.dispatchDue()
+        if (result.queuedToTransport > 0 || result.waitingForPeer > 0) {
+            onStatus(
+                "Relay dispatch: " + result.queuedToTransport + " queued, " +
+                    result.waitingForPeer + " waiting for an authenticated next hop."
+            )
+        }
+    }
+
+    private suspend fun handleIncoming(
+        session: P2pSession,
+        authenticatedPeerId: String,
+        raw: String
+    ) {
         val frameType = runCatching { JSONObject(raw).optString("type") }.getOrNull()
         if (frameType == P2pKitHopAck.TYPE) {
-            val ack = P2pKitHopAck.fromJson(raw)
-            ack.validateSession(authenticatedPeerId, localPeerId)
-            if (ack.finalRecipientAccepted) {
-                val delivered = withContext(Dispatchers.IO) {
-                    store.acknowledgeOutgoing(ack.messageId, authenticatedPeerId)
-                }
-                onStatus(
-                    if (delivered) {
-                        "Final-recipient receipt confirmed for " + ack.messageId + "."
-                    } else {
-                        "Authenticated receipt received for " + ack.messageId +
-                            ", but no matching outgoing message was pending."
-                    }
-                )
-            } else {
-                onStatus("Immediate next hop accepted " + ack.messageId + "; this is not final delivery.")
-            }
+            handleAcknowledgement(authenticatedPeerId, P2pKitHopAck.fromJson(raw))
             return
         }
 
         val envelope = MessageEnvelope.fromJson(raw)
-        require(envelope.senderId == authenticatedPeerId) {
-            "Direct-message sender does not match the authenticated peer"
+        require(envelope.visitedDeviceIds.lastOrNull() == authenticatedPeerId) {
+            "Message's last relay hop does not match the authenticated peer"
         }
-        require(envelope.visitedDeviceIds == listOf(authenticatedPeerId)) {
-            "Direct-message relay path does not match the authenticated peer"
-        }
-        require(envelope.recipientId == localPeerId) {
-            "This direct-message PoC does not forward messages for another recipient yet"
+        require(localPeerId !in envelope.visitedDeviceIds) {
+            "Message already visited this device"
         }
         require(!envelope.isExpired()) { "Message expired before delivery" }
 
-        // insert() returns only after SQLite has committed the encrypted message.
-        // A duplicate is already durable, so it is safe to acknowledge it again.
-        val inserted = withContext(Dispatchers.IO) {
-            store.insert(envelope, MessageState.QUEUED, received = true)
+        // The encrypted SQLite insert completes before this device acknowledges or forwards.
+        val decision = withContext(Dispatchers.IO) { router.acceptIncoming(envelope) }
+        when (decision) {
+            is StoreAndForwardRouter.IncomingDecision.Rejected ->
+                error(decision.reason)
+            StoreAndForwardRouter.IncomingDecision.Duplicate -> Unit
+            is StoreAndForwardRouter.IncomingDecision.Accepted -> Unit
         }
-        val ack = P2pKitHopAck(
-            messageId = envelope.id,
+
+        if (envelope.recipientId == localPeerId) {
+            val finalRoute = envelope.visitedDeviceIds + localPeerId
+            session.send(
+                P2pMessage.Text(
+                    P2pKitHopAck(
+                        messageId = envelope.id,
+                        fromPeerId = localPeerId,
+                        toPeerId = authenticatedPeerId,
+                        finalRecipientAccepted = true,
+                        receivedAtMillis = System.currentTimeMillis(),
+                        routePath = finalRoute,
+                        finalRecipientId = localPeerId
+                    ).toJson()
+                )
+            )
+            if (decision is StoreAndForwardRouter.IncomingDecision.Accepted) {
+                onIncomingMessage(envelope)
+                onStatus("Message " + envelope.id + " persisted in encrypted inbox; final receipt sent.")
+            } else {
+                onStatus("Duplicate " + envelope.id + " was already stored; final receipt resent.")
+            }
+            return
+        }
+
+        // A relay hop acknowledges durable acceptance to its ingress peer, not final delivery.
+        val hopRoute = envelope.visitedDeviceIds + localPeerId
+        session.send(
+            P2pMessage.Text(
+                P2pKitHopAck(
+                    messageId = envelope.id,
+                    fromPeerId = localPeerId,
+                    toPeerId = authenticatedPeerId,
+                    finalRecipientAccepted = false,
+                    receivedAtMillis = System.currentTimeMillis(),
+                    routePath = hopRoute
+                ).toJson()
+            )
+        )
+        if (decision is StoreAndForwardRouter.IncomingDecision.Accepted) {
+            onStatus("Message " + envelope.id + " stored for relay; next-hop receipt sent.")
+        } else {
+            onStatus("Duplicate relay message " + envelope.id + " already stored; receipt resent.")
+        }
+        scheduleQueuedRelays()
+    }
+
+    private suspend fun handleAcknowledgement(
+        authenticatedPeerId: String,
+        ack: P2pKitHopAck
+    ) {
+        val localRouteIndex = ack.validateReverseRoute(authenticatedPeerId, localPeerId)
+        if (!ack.finalRecipientAccepted) {
+            require(localRouteIndex == ack.routePath.lastIndex - 1) {
+                "A next-hop acceptance receipt must come from the immediate downstream peer"
+            }
+            val accepted = withContext(Dispatchers.IO) {
+                relayDispatcher.acknowledgeNextHop(ack.messageId, authenticatedPeerId)
+            }
+            onStatus(
+                if (accepted) "Immediate next hop accepted " + ack.messageId + "."
+                else "Received a hop receipt for " + ack.messageId + " with no pending relay attempt."
+            )
+            return
+        }
+
+        // A final receipt also proves that this relay's immediate downstream hop accepted it.
+        withContext(Dispatchers.IO) {
+            relayDispatcher.acknowledgeNextHop(ack.messageId, authenticatedPeerId)
+        }
+
+        if (localRouteIndex == 0) {
+            val delivered = withContext(Dispatchers.IO) {
+                val updated = store.acknowledgeOutgoing(
+                    ack.messageId,
+                    requireNotNull(ack.finalRecipientId)
+                )
+                if (updated) store.cancelRelayAttempts(ack.messageId)
+                updated
+            }
+            onStatus(
+                if (delivered) "Final-recipient receipt confirmed for " + ack.messageId + "."
+                else "Final receipt for " + ack.messageId + " did not match a pending outgoing message."
+            )
+            return
+        }
+
+        val previousPeerId = ack.routePath[localRouteIndex - 1]
+        val forwarded = ack.copy(
             fromPeerId = localPeerId,
-            toPeerId = authenticatedPeerId,
-            finalRecipientAccepted = true,
+            toPeerId = previousPeerId,
             receivedAtMillis = System.currentTimeMillis()
         )
-        session.send(P2pMessage.Text(ack.toJson()))
-
-        if (inserted) {
-            onIncomingMessage(envelope)
-            onStatus("Message " + envelope.id + " persisted in encrypted inbox; final receipt sent.")
-        } else {
-            onStatus("Duplicate " + envelope.id + " was already stored; receipt resent.")
-        }
+        val sent = workers[previousPeerId]?.sendControl(forwarded) ?: false
+        onStatus(
+            if (sent) "Forwarded final-recipient receipt for " + ack.messageId + " toward its origin."
+            else "Final receipt for " + ack.messageId + " is waiting for previous hop " + previousPeerId + "."
+        )
     }
 
     private inner class SessionWorker(
@@ -177,6 +288,15 @@ class P2pKitSessionBridge(
             }
         }
 
+        suspend fun sendControl(ack: P2pKitHopAck): Boolean = try {
+            session.send(P2pMessage.Text(ack.toJson()))
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+
         fun start() {
             jobs += bridgeScope.launch(Dispatchers.IO) {
                 for (envelope in outbound) {
@@ -187,11 +307,16 @@ class P2pKitSessionBridge(
                     } catch (error: Exception) {
                         withContext(Dispatchers.IO) {
                             store.resetOutgoingToQueuedIfUnacknowledged(envelope.id, peerId)
+                            store.retryRelayAttempt(
+                                envelope.id,
+                                peerId,
+                                error.message ?: "Relay transport send failed"
+                            )
                         }
                         withContext(Dispatchers.Main.immediate) {
                             onStatus(
                                 "Send to " + peerId + " failed; " + envelope.id +
-                                    " remains queued in the outbox."
+                                    " remains queued for retry."
                             )
                         }
                     }
@@ -244,6 +369,7 @@ class P2pKitSessionBridge(
     override fun close() {
         if (closed) return
         closed = true
+        relayMaintenanceJob.cancel()
         bridgeScope.cancel()
         workers.values.toList().forEach { it.close() }
         workers.clear()
@@ -252,5 +378,6 @@ class P2pKitSessionBridge(
 
     private companion object {
         const val OUTBOUND_QUEUE_CAPACITY = 64
+        const val RELAY_MAINTENANCE_INTERVAL_MILLIS = 5_000L
     }
 }
