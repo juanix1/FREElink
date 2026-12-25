@@ -266,6 +266,16 @@ class P2pKitSessionBridge(
             return
         }
 
+        val stored = withContext(Dispatchers.IO) {
+            store.findMessage(ack.messageId)
+        }
+        require(stored != null && stored.received) {
+            "Final receipt does not match a message stored by this relay"
+        }
+        require(stored.envelope.recipientId == ack.finalRecipientId) {
+            "Final receipt recipient does not match the stored message"
+        }
+
         val previousPeerId = ack.routePath[localRouteIndex - 1]
         val forwarded = ack.copy(
             fromPeerId = localPeerId,
