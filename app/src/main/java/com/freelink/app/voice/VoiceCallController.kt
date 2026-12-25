@@ -243,6 +243,21 @@ class VoiceCallController(
         listener.onCallError(message)
     }
 
+    @Synchronized
+    fun onTransportFailure(message: String) {
+        if (!closed && snapshot.state in setOf(
+                VoiceCallState.OUTGOING_RINGING,
+                VoiceCallState.INCOMING_RINGING,
+                VoiceCallState.CONNECTED
+            )
+        ) fail(message)
+    }
+
+    @Synchronized
+    fun onAudioFailure(message: String) {
+        if (!closed && snapshot.state == VoiceCallState.CONNECTED) fail(message)
+    }
+
     private fun checkReady() {
         check(!closed) { "Call controller is closed" }
         check(transport.isAuthenticatedAndEncrypted) {
